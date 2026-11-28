@@ -13,9 +13,12 @@ const rateLimiter = createRateLimiter({
   message: "Too many photo scans. Please wait a few minutes and try again.",
 });
 
-const DEFAULT_OPENROUTER_MODEL = "google/gemini-3.1-flash-lite";
-const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["google/gemini-2.5-flash"];
-const DEFAULT_OPENROUTER_REASONING_EFFORT = "low";
+// The model must read images and be served by providers that keep no prompts
+// (Zero Data Retention), which rules out Gemini.
+const DEFAULT_OPENROUTER_MODEL = "xiaomi/mimo-v2.6-flash";
+const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["xiaomi/mimo-v2.6-pro"];
+// Thinking tokens would use up the scan's time budget before the rows arrive.
+const DEFAULT_OPENROUTER_REASONING_EFFORT = "none";
 const DEFAULT_OPENROUTER_MAX_ATTEMPTS = 2;
 // A vision call is abandoned after this long, and the whole scan (including one
 // retry) must finish inside the budget so the function never runs to its
@@ -348,7 +351,7 @@ async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT
         max_tokens: 2000,
         reasoning: { effort: DEFAULT_OPENROUTER_REASONING_EFFORT },
         response_format: { type: "json_object" },
-        provider: { require_parameters: true },
+        provider: { require_parameters: true, zdr: true },
       }),
       signal: controller.signal,
     });

@@ -3340,7 +3340,7 @@ test('voice improvement samples redact identities and preserve structured traini
     message: 'Opening statistics',
     requiresConfirmation: false,
     heardText: "Show Alice's stats",
-    plannerModel: 'google/gemini-3.1-flash-lite',
+    plannerModel: 'xiaomi/mimo-v2.6-flash',
     plannerRevision: 'multipart-audio-v6',
     actions: [{ type: 'setStatsControls', entityKey: 'alice', query: 'private value' }],
   }, 'success');
@@ -3479,8 +3479,8 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
   let scanOverrides = {};
 
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite';
-  process.env.OPENROUTER_FALLBACK_MODELS = 'google/gemini-2.5-flash';
+  process.env.OPENROUTER_MODEL = 'xiaomi/mimo-v2.6-flash';
+  process.env.OPENROUTER_FALLBACK_MODELS = 'xiaomi/mimo-v2.6-pro';
   global.fetch = async (url, options) => {
     assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
     openRouterBody = JSON.parse(options.body);
@@ -3553,9 +3553,10 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
 
   assert.equal(response.statusCode, 200);
   assert.equal(response.headers['x-paper-game-photo-revision'], 'full-history-v2');
-  assert.equal(openRouterBody.model, 'google/gemini-3.1-flash-lite');
-  assert.deepEqual(openRouterBody.models, ['google/gemini-2.5-flash']);
-  assert.deepEqual(openRouterBody.reasoning, { effort: 'low' });
+  assert.equal(openRouterBody.model, 'xiaomi/mimo-v2.6-flash');
+  assert.deepEqual(openRouterBody.models, ['xiaomi/mimo-v2.6-pro']);
+  assert.deepEqual(openRouterBody.reasoning, { effort: 'none' });
+  assert.deepEqual(openRouterBody.provider, { require_parameters: true, zdr: true });
   assert.deepEqual(openRouterBody.response_format, { type: 'json_object' });
   assert.match(openRouterBody.messages[0].content, /physically bottommost completed numeric row/);
   assert.match(openRouterBody.messages[0].content, /never the numerically smallest values/);
@@ -3585,8 +3586,8 @@ test('voice command endpoint accepts raw audio for multimodal planning', async (
   let requestBody = null;
 
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite';
-  process.env.OPENROUTER_FALLBACK_MODELS = 'google/gemini-2.5-flash';
+  process.env.OPENROUTER_MODEL = 'xiaomi/mimo-v2.6-flash';
+  process.env.OPENROUTER_FALLBACK_MODELS = 'xiaomi/mimo-v2.6-pro';
   global.fetch = async (_url, options) => {
     requestBody = JSON.parse(options.body);
     return {
@@ -3631,8 +3632,8 @@ test('voice command endpoint accepts raw audio for multimodal planning', async (
   }
 
   assert.equal(response.statusCode, 200);
-  assert.equal(requestBody.model, 'google/gemini-3.1-flash-lite');
-  assert.deepEqual(requestBody.reasoning, { effort: 'minimal' });
+  assert.equal(requestBody.model, 'xiaomi/mimo-v2.6-flash');
+  assert.deepEqual(requestBody.reasoning, { effort: 'none' });
   assert.equal(requestBody.messages[1].role, 'user');
   assert.equal(Array.isArray(requestBody.messages[1].content), true);
   assert.equal(requestBody.messages[1].content[0].type, 'text');
@@ -3771,19 +3772,19 @@ test('voice command endpoint requests structured OpenRouter action plans', async
   let fetchCalled = false;
 
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MODEL = 'google/gemini-3.1-flash-lite';
-  process.env.OPENROUTER_FALLBACK_MODELS = 'google/gemini-2.5-flash';
+  process.env.OPENROUTER_MODEL = 'xiaomi/mimo-v2.6-flash';
+  process.env.OPENROUTER_FALLBACK_MODELS = 'xiaomi/mimo-v2.6-pro';
   global.fetch = async (url, options) => {
     fetchCalled = true;
     assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(options.method, 'POST');
     assert.equal(options.headers.Authorization, 'Bearer test-openrouter-key');
     const body = JSON.parse(options.body);
-    assert.equal(body.model, 'google/gemini-3.1-flash-lite');
-    assert.deepEqual(body.models, ['google/gemini-2.5-flash']);
-    assert.deepEqual(body.reasoning, { effort: 'minimal' });
+    assert.equal(body.model, 'xiaomi/mimo-v2.6-flash');
+    assert.deepEqual(body.models, ['xiaomi/mimo-v2.6-pro']);
+    assert.deepEqual(body.reasoning, { effort: 'none' });
     assert.deepEqual(body.response_format, { type: 'json_object' });
-    assert.deepEqual(body.provider, { require_parameters: true });
+    assert.deepEqual(body.provider, { require_parameters: true, zdr: true });
     assert.equal(body.messages[0].role, 'system');
     assert.match(body.messages[0].content, /gameLibraryAction/);
     assert.match(body.messages[0].content, /setBidPresets/);
@@ -3847,7 +3848,7 @@ test('voice command endpoint requests structured OpenRouter action plans', async
       requiresConfirmation: false,
       heardText: 'open settings',
       actions: [{ type: 'openModal', target: 'settings' }],
-      plannerModel: 'google/gemini-3.1-flash-lite',
+      plannerModel: 'xiaomi/mimo-v2.6-flash',
       plannerRevision: 'voice-tools-v7',
     },
   });

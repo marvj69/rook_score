@@ -12,9 +12,15 @@ const rateLimiter = createRateLimiter({
   message: "Too many voice requests. Please wait a few minutes and try again.",
 });
 
-const DEFAULT_OPENROUTER_MODEL = "google/gemini-3.7-flash";
-const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["google/gemini-3.1-flash-lite"];
-const DEFAULT_OPENROUTER_REASONING_EFFORT = "minimal";
+// The planner model must take audio directly and be served by providers that
+// keep no prompts (Zero Data Retention). Google now retains Gemini prompts for
+// abuse monitoring, so Gemini no longer qualifies. MiMo accepts MP3, WAV, FLAC,
+// M4A and OGG recordings.
+const DEFAULT_OPENROUTER_MODEL = "xiaomi/mimo-v2.6-flash";
+const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["xiaomi/mimo-v2.6-pro"];
+// Thinking tokens are generated before the answer, so they are off by default
+// to keep a spoken command inside the planning budget.
+const DEFAULT_OPENROUTER_REASONING_EFFORT = "none";
 const OPENROUTER_REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high"]);
 const DEFAULT_OPENROUTER_MAX_ATTEMPTS = 2;
 // One provider call may take this long before it is abandoned, and the whole
@@ -712,11 +718,13 @@ async function fetchOpenRouterPlan(payload, apiKey, timeoutMs = OPENROUTER_ATTEM
         temperature: 0,
         max_tokens: 700,
         reasoning: { effort: getOpenRouterReasoningEffort() },
-        // Gemini rejects the complete action schema as too complex for constrained
-        // decoding. JSON object mode still guarantees parseable JSON, while
-        // normalizePlan enforces the server-owned action allowlist below.
+        // The complete action schema is too complex for some providers'
+        // constrained decoding. JSON object mode still guarantees parseable
+        // JSON, while normalizePlan enforces the server-owned action allowlist.
         response_format: { type: "json_object" },
-        provider: { require_parameters: true },
+        // zdr keeps the recording away from any provider that stores prompts,
+        // whatever the OpenRouter account's own privacy setting is.
+        provider: { require_parameters: true, zdr: true },
       }),
       signal: controller.signal,
     });
