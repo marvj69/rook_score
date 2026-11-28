@@ -17,7 +17,8 @@ const rateLimiter = createRateLimiter({
 // (Zero Data Retention), which rules out Gemini.
 const DEFAULT_OPENROUTER_MODEL = "xiaomi/mimo-v2.6-flash";
 const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["xiaomi/mimo-v2.6-pro"];
-// Thinking tokens would use up the scan's time budget before the rows arrive.
+// Thinking is off: with it on, this model spends most of max_tokens and of the
+// time budget before the rows arrive, and it reads the sheet no better.
 const DEFAULT_OPENROUTER_REASONING_EFFORT = "none";
 const DEFAULT_OPENROUTER_MAX_ATTEMPTS = 2;
 // A vision call is abandoned after this long, and the whole scan (including one
@@ -351,7 +352,10 @@ async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT
         max_tokens: 2000,
         reasoning: { effort: DEFAULT_OPENROUTER_REASONING_EFFORT },
         response_format: { type: "json_object" },
-        provider: { require_parameters: true, zdr: true },
+        // zdr keeps the photo away from any provider that stores prompts.
+        // Some hosts of this model are too slow to finish a long sheet inside
+        // the time budget, so the fastest is tried first.
+        provider: { require_parameters: true, zdr: true, sort: "latency" },
       }),
       signal: controller.signal,
     });

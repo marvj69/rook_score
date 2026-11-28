@@ -14,13 +14,12 @@ const rateLimiter = createRateLimiter({
 
 // The planner model must take audio directly and be served by providers that
 // keep no prompts (Zero Data Retention). Google now retains Gemini prompts for
-// abuse monitoring, so Gemini no longer qualifies. MiMo accepts MP3, WAV, FLAC,
-// M4A and OGG recordings.
+// abuse monitoring, so Gemini no longer qualifies.
 const DEFAULT_OPENROUTER_MODEL = "xiaomi/mimo-v2.6-flash";
 const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["xiaomi/mimo-v2.6-pro"];
-// Thinking tokens are generated before the answer, so they are off by default
-// to keep a spoken command inside the planning budget.
-const DEFAULT_OPENROUTER_REASONING_EFFORT = "none";
+// With thinking off this model mishears and mis-plans noticeably more often;
+// "minimal" costs a few dozen tokens and fixes most of it.
+const DEFAULT_OPENROUTER_REASONING_EFFORT = "minimal";
 const OPENROUTER_REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high"]);
 const DEFAULT_OPENROUTER_MAX_ATTEMPTS = 2;
 // One provider call may take this long before it is abandoned, and the whole
@@ -723,8 +722,11 @@ async function fetchOpenRouterPlan(payload, apiKey, timeoutMs = OPENROUTER_ATTEM
         // JSON, while normalizePlan enforces the server-owned action allowlist.
         response_format: { type: "json_object" },
         // zdr keeps the recording away from any provider that stores prompts,
-        // whatever the OpenRouter account's own privacy setting is.
-        provider: { require_parameters: true, zdr: true },
+        // whatever the OpenRouter account's own privacy setting is. Hosts of
+        // the same model differ several-fold in speed, and only some accept
+        // the M4A/OGG/WebM recordings phones make, so the fastest is tried
+        // first and OpenRouter moves on when a host rejects the recording.
+        provider: { require_parameters: true, zdr: true, sort: "latency" },
       }),
       signal: controller.signal,
     });

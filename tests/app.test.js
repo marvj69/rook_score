@@ -3556,7 +3556,7 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
   assert.equal(openRouterBody.model, 'xiaomi/mimo-v2.6-flash');
   assert.deepEqual(openRouterBody.models, ['xiaomi/mimo-v2.6-pro']);
   assert.deepEqual(openRouterBody.reasoning, { effort: 'none' });
-  assert.deepEqual(openRouterBody.provider, { require_parameters: true, zdr: true });
+  assert.deepEqual(openRouterBody.provider, { require_parameters: true, zdr: true, sort: 'latency' });
   assert.deepEqual(openRouterBody.response_format, { type: 'json_object' });
   assert.match(openRouterBody.messages[0].content, /physically bottommost completed numeric row/);
   assert.match(openRouterBody.messages[0].content, /never the numerically smallest values/);
@@ -3633,7 +3633,7 @@ test('voice command endpoint accepts raw audio for multimodal planning', async (
 
   assert.equal(response.statusCode, 200);
   assert.equal(requestBody.model, 'xiaomi/mimo-v2.6-flash');
-  assert.deepEqual(requestBody.reasoning, { effort: 'none' });
+  assert.deepEqual(requestBody.reasoning, { effort: 'minimal' });
   assert.equal(requestBody.messages[1].role, 'user');
   assert.equal(Array.isArray(requestBody.messages[1].content), true);
   assert.equal(requestBody.messages[1].content[0].type, 'text');
@@ -3782,9 +3782,9 @@ test('voice command endpoint requests structured OpenRouter action plans', async
     const body = JSON.parse(options.body);
     assert.equal(body.model, 'xiaomi/mimo-v2.6-flash');
     assert.deepEqual(body.models, ['xiaomi/mimo-v2.6-pro']);
-    assert.deepEqual(body.reasoning, { effort: 'none' });
+    assert.deepEqual(body.reasoning, { effort: 'minimal' });
     assert.deepEqual(body.response_format, { type: 'json_object' });
-    assert.deepEqual(body.provider, { require_parameters: true, zdr: true });
+    assert.deepEqual(body.provider, { require_parameters: true, zdr: true, sort: 'latency' });
     assert.equal(body.messages[0].role, 'system');
     assert.match(body.messages[0].content, /gameLibraryAction/);
     assert.match(body.messages[0].content, /setBidPresets/);
