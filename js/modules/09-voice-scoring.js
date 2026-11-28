@@ -10,6 +10,8 @@ const VOICE_SCORE_STREAM_IDLE_TIMEOUT_MS = 60000;
 const VOICE_SCORE_REQUEST_TIMEOUT_MS = 16000;
 const VOICE_SCORE_WARM_INTERVAL_MS = 60000;
 const VOICE_SCORE_AUDIO_BITS_PER_SECOND = 32000;
+const VOICE_SCORE_WAV_SAMPLE_RATE = 16000;
+const VOICE_SCORE_WAV_CONVERSION_TIMEOUT_MS = 2000;
 const VOICE_SCORE_CONVERSATION_MAX_MESSAGES = 6;
 // A clarification question is only worth replaying for a few minutes.
 const VOICE_SCORE_CONVERSATION_TTL_MS = 5 * 60 * 1000;
@@ -767,9 +769,85 @@ function updateVoiceScoreConversation(plan, transcript) {
   return getVoiceScoreConversation();
 }
 
+function decodeVoiceScoreAudioData(context, encodedAudio) {
+  // Older Safari only supports the callback form of decodeAudioData.
+  return new Promise((resolve, reject) => {
+    const pending = context.decodeAudioData(encodedAudio, resolve, reject);
+    if (pending && typeof pending.then === "function") pending.then(resolve, reject);
+  });
+}
+
+function encodeVoiceScoreWav(samples, sampleRate) {
+  const dataBytes = samples.length * 2;
+  const view = new DataView(new ArrayBuffer(44 + dataBytes));
+  const writeText = (offset, text) => {
+    for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index));
+  };
+  writeText(0, "RIFF");
+  view.setUint32(4, 36 + dataBytes, true);
+  writeText(8, "WAVE");
+  writeText(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeText(36, "data");
+  view.setUint32(40, dataBytes, true);
+  for (let index = 0; index < samples.length; index += 1) {
+    const sample = Math.max(-1, Math.min(1, samples[index]));
+    view.setInt16(44 + index * 2, Math.round(sample * 32767), true);
+  }
+  return new Blob([view.buffer], { type: "audio/wav" });
+}
+
+async function decodeVoiceScoreAudioToWav(audioBlob, OfflineContext) {
+  // Decoding in an offline context also resamples the audio to that context's rate.
+  const context = new OfflineContext(1, 1, VOICE_SCORE_WAV_SAMPLE_RATE);
+  const decoded = await decodeVoiceScoreAudioData(context, await audioBlob.arrayBuffer());
+  if (!decoded || !decoded.length) return audioBlob;
+  const samples = new Float32Array(decoded.length);
+  for (let channel = 0; channel < decoded.numberOfChannels; channel += 1) {
+    const channelSamples = decoded.getChannelData(channel);
+    for (let index = 0; index < samples.length; index += 1) {
+      samples[index] += channelSamples[index] / decoded.numberOfChannels;
+    }
+  }
+  return encodeVoiceScoreWav(samples, decoded.sampleRate);
+}
+
+// Every model host reads WAV, but only a few read the compressed formats that
+// browsers record, so the recording is converted before it is uploaded. When
+// the browser cannot convert it in time, the original recording is uploaded.
+async function convertVoiceScoreAudioToWav(audioBlob) {
+  const OfflineContext = typeof window !== "undefined"
+    ? window.OfflineAudioContext || window.webkitOfflineAudioContext
+    : null;
+  if (!OfflineContext || typeof audioBlob?.arrayBuffer !== "function" || /^audio\/(x-)?wav/i.test(audioBlob.type || "")) {
+    return audioBlob;
+  }
+  let timer = null;
+  try {
+    return await Promise.race([
+      decodeVoiceScoreAudioToWav(audioBlob, OfflineContext),
+      new Promise(resolve => {
+        timer = setTimeout(() => resolve(audioBlob), VOICE_SCORE_WAV_CONVERSION_TIMEOUT_MS);
+      }),
+    ]);
+  } catch {
+    return audioBlob;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function getVoiceScoreAudioFilename(mimeType) {
   const normalizedMimeType = String(mimeType || "").split(";")[0].trim().toLowerCase();
   const extension = {
+    "audio/wav": "wav",
+    "audio/x-wav": "wav",
     "audio/mp4": "m4a",
     "audio/m4a": "m4a",
     "audio/x-m4a": "m4a",
@@ -1675,9 +1753,10 @@ async function processVoiceScoreAudioBlob(audioBlob, operationId = voiceScoreOpe
     : null;
   try {
     const planContext = context || getVoiceScoreAppContext();
+    const uploadBlob = await convertVoiceScoreAudioToWav(audioBlob);
     const plan = await requestVoiceScoreActionPlan({
-      audioBlob,
-      mimeType: audioBlob.type || "audio/webm",
+      audioBlob: uploadBlob,
+      mimeType: uploadBlob.type || "audio/webm",
     }, { context: planContext, signal: requestController?.signal });
     if (operationId !== voiceScoreOperationId) return false;
     return await applyVoiceScorePlan(plan, planContext, confirmationButton);

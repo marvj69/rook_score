@@ -13,18 +13,21 @@ const rateLimiter = createRateLimiter({
   message: "Too many photo scans. Please wait a few minutes and try again.",
 });
 
-// The model must read images and be served by providers that keep no prompts
-// (Zero Data Retention), which rules out Gemini.
-const DEFAULT_OPENROUTER_MODEL = "xiaomi/mimo-v2.6-flash";
-const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["xiaomi/mimo-v2.6-pro"];
-// Thinking is off: with it on, this model spends most of max_tokens and of the
-// time budget before the rows arrive, and it reads the sheet no better.
+// The models must read images and be served by providers that keep no prompts
+// (Zero Data Retention), which rules out Gemini. The first is tried first; the
+// second takes over when it fails or stalls.
+const DEFAULT_OPENROUTER_MODELS = ["xiaomi/mimo-v2.6-pro", "xiaomi/mimo-v2.6-flash"];
+const MAX_OPENROUTER_MODELS = 4;
+// Thinking is off: with it on, these models spend most of max_tokens and of
+// the time budget before the rows arrive, and read the sheet no better.
 const DEFAULT_OPENROUTER_REASONING_EFFORT = "none";
 const DEFAULT_OPENROUTER_MAX_ATTEMPTS = 2;
 // A vision call is abandoned after this long, and the whole scan (including one
 // retry) must finish inside the budget so the function never runs to its
-// platform limit while the user waits.
-const OPENROUTER_ATTEMPT_TIMEOUT_MS = 12000;
+// platform limit while the user waits. A healthy host answers in two to three
+// seconds, so a stalled call is given up early enough for the retry, which
+// starts with the next model, to run in full.
+const OPENROUTER_ATTEMPT_TIMEOUT_MS = 8000;
 const PHOTO_SCAN_TIME_BUDGET_MS = 17000;
 const MIN_RETRY_TIME_MS = 4000;
 const OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
@@ -300,16 +303,24 @@ function normalizeScanResult(result) {
   };
 }
 
-function getOpenRouterFallbackModels(primaryModel) {
-  const configuredModels = String(process.env.OPENROUTER_FALLBACK_MODELS || "")
+// The models to try, in order. OPENROUTER_MODEL replaces the first and
+// OPENROUTER_FALLBACK_MODELS replaces the rest.
+function getOpenRouterModels() {
+  const configuredPrimary = String(process.env.OPENROUTER_MODEL || "").trim();
+  const configuredFallbacks = String(process.env.OPENROUTER_FALLBACK_MODELS || "")
     .split(",")
     .map(model => model.trim())
     .filter(Boolean);
   return [...new Set([
-    ...(configuredModels.length ? configuredModels : DEFAULT_OPENROUTER_FALLBACK_MODELS),
-  ])]
-    .filter(model => model !== primaryModel)
-    .slice(0, 3);
+    configuredPrimary || DEFAULT_OPENROUTER_MODELS[0],
+    ...(configuredFallbacks.length ? configuredFallbacks : DEFAULT_OPENROUTER_MODELS.slice(1)),
+  ])].slice(0, MAX_OPENROUTER_MODELS);
+}
+
+// A retry starts with the next model, so it does not wait on the same stalled host.
+function rotateModels(models, attempt) {
+  const offset = (attempt - 1) % models.length;
+  return [...models.slice(offset), ...models.slice(0, offset)];
 }
 
 function getOpenRouterMaxAttempts() {
@@ -327,9 +338,8 @@ function shouldRetryOpenRouterError(error, attempt, maxAttempts) {
     || /provider returned error/i.test(String(error?.message || ""));
 }
 
-async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT_TIMEOUT_MS) {
-  const primaryModel = process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL;
-  const fallbackModels = getOpenRouterFallbackModels(primaryModel);
+async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT_TIMEOUT_MS, attempt = 1) {
+  const [primaryModel, ...fallbackModels] = rotateModels(getOpenRouterModels(), attempt);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let openRouterResponse;
@@ -352,10 +362,9 @@ async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT
         max_tokens: 2000,
         reasoning: { effort: DEFAULT_OPENROUTER_REASONING_EFFORT },
         response_format: { type: "json_object" },
-        // zdr keeps the photo away from any provider that stores prompts.
-        // Some hosts of this model are too slow to finish a long sheet inside
-        // the time budget, so the fastest is tried first.
-        provider: { require_parameters: true, zdr: true, sort: "latency" },
+        // zdr keeps the photo away from any provider that stores prompts,
+        // whatever the OpenRouter account's own privacy setting is.
+        provider: { require_parameters: true, zdr: true },
       }),
       signal: controller.signal,
     });
@@ -406,7 +415,7 @@ async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT
 
   return {
     scan: normalizeScanResult(parsed),
-    model: primaryModel.slice(0, 120),
+    model: String(responseJson.model || primaryModel).slice(0, 120),
     revision: PAPER_GAME_PHOTO_REVISION,
   };
 }
@@ -426,7 +435,7 @@ async function requestOpenRouterScan(photo) {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remainingMs = deadline - Date.now();
     try {
-      return await fetchOpenRouterScan(photo, apiKey, Math.max(1, Math.min(OPENROUTER_ATTEMPT_TIMEOUT_MS, remainingMs)));
+      return await fetchOpenRouterScan(photo, apiKey, Math.max(1, Math.min(OPENROUTER_ATTEMPT_TIMEOUT_MS, remainingMs)), attempt);
     } catch (error) {
       lastError = error;
       if (!shouldRetryOpenRouterError(error, attempt, maxAttempts)

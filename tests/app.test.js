@@ -3556,7 +3556,7 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
   assert.equal(openRouterBody.model, 'xiaomi/mimo-v2.6-flash');
   assert.deepEqual(openRouterBody.models, ['xiaomi/mimo-v2.6-pro']);
   assert.deepEqual(openRouterBody.reasoning, { effort: 'none' });
-  assert.deepEqual(openRouterBody.provider, { require_parameters: true, zdr: true, sort: 'latency' });
+  assert.deepEqual(openRouterBody.provider, { require_parameters: true, zdr: true });
   assert.deepEqual(openRouterBody.response_format, { type: 'json_object' });
   assert.match(openRouterBody.messages[0].content, /physically bottommost completed numeric row/);
   assert.match(openRouterBody.messages[0].content, /never the numerically smallest values/);
@@ -3784,7 +3784,7 @@ test('voice command endpoint requests structured OpenRouter action plans', async
     assert.deepEqual(body.models, ['xiaomi/mimo-v2.6-pro']);
     assert.deepEqual(body.reasoning, { effort: 'minimal' });
     assert.deepEqual(body.response_format, { type: 'json_object' });
-    assert.deepEqual(body.provider, { require_parameters: true, zdr: true, sort: 'latency' });
+    assert.deepEqual(body.provider, { zdr: true });
     assert.equal(body.messages[0].role, 'system');
     assert.match(body.messages[0].content, /gameLibraryAction/);
     assert.match(body.messages[0].content, /setBidPresets/);
@@ -4197,6 +4197,53 @@ test('voice command endpoint abandons a hung provider inside its time budget', a
   assert.equal(fetchCalls, 2);
   assert.equal(response.statusCode, 504);
   assert.deepEqual(response.body, { error: 'Voice planning took too long. Please try again.' });
+});
+
+test('voice command endpoint picks models that can read the recording and rotates them on retry', async () => {
+  const savedEnv = ['OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'OPENROUTER_FALLBACK_MODELS'].map(name => [name, process.env[name]]);
+  const originalFetch = global.fetch;
+  const originalConsoleError = console.error;
+  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
+  delete process.env.OPENROUTER_MODEL;
+  delete process.env.OPENROUTER_FALLBACK_MODELS;
+  console.error = () => {};
+
+  const requested = [];
+  global.fetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    requested.push([body.model, ...body.models]);
+    return { ok: false, status: 503, text: async () => JSON.stringify({ error: { message: 'overloaded' } }) };
+  };
+  const plan = async (mimeType) => {
+    requested.length = 0;
+    const response = createMockResponse();
+    await voiceScoreCommandHandler(createMockRequest({
+      body: JSON.stringify({ audioBase64: Buffer.from('fake-audio').toString('base64'), mimeType, context: {} }),
+      headers: { 'x-forwarded-for': `203.0.113.${mimeType.length}` },
+    }), response);
+    assert.equal(response.statusCode, 502);
+    return requested.map(models => models.join(' > '));
+  };
+
+  try {
+    // Every host reads WAV, so the steadiest host goes first and a retry moves on.
+    assert.deepEqual(await plan('audio/wav'), [
+      'xiaomi/mimo-v2.6-pro > mistralai/voxtral-small-24b-2507 > xiaomi/mimo-v2.6-flash',
+      'mistralai/voxtral-small-24b-2507 > xiaomi/mimo-v2.6-flash > xiaomi/mimo-v2.6-pro',
+    ]);
+    // A compressed recording from an older app version only goes to models whose hosts read it.
+    assert.deepEqual(await plan('audio/mp4'), [
+      'xiaomi/mimo-v2.6-flash > xiaomi/mimo-v2.6-pro',
+      'xiaomi/mimo-v2.6-pro > xiaomi/mimo-v2.6-flash',
+    ]);
+  } finally {
+    savedEnv.forEach(([name, value]) => {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    });
+    global.fetch = originalFetch;
+    console.error = originalConsoleError;
+  }
 });
 
 test('getFilteredPlayerSuggestions returns recent matching names without duplicates', () => {
@@ -6666,13 +6713,13 @@ test('paper game photo scans abandon a hung provider and treat in-band provider 
   const originalFetch = global.fetch;
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
   const photoSource = readFileSync(path.join(repoRoot, 'api/paper-game-photo.js'), 'utf8');
-  assert.match(photoSource, /OPENROUTER_ATTEMPT_TIMEOUT_MS = 12000/);
+  assert.match(photoSource, /OPENROUTER_ATTEMPT_TIMEOUT_MS = 8000/);
   assert.match(photoSource, /PHOTO_SCAN_TIME_BUDGET_MS = 17000/);
   assert.match(photoSource, /signal: controller\.signal/);
 
   const statuses = [];
-  global.fetch = async () => {
-    statuses.push('call');
+  global.fetch = async (_url, options) => {
+    statuses.push(JSON.parse(options.body).model);
     return {
       ok: true,
       status: 200,
@@ -6693,6 +6740,11 @@ test('paper game photo scans abandon a hung provider and treat in-band provider 
     await photoHandler(createMockRequest({ body, contentType: `multipart/form-data; boundary=${boundary}` }), response);
     assert.equal(response.statusCode, 502);
     assert.equal(statuses.length, 2, 'an in-band provider error is retried once');
+    assert.deepEqual(
+      statuses,
+      ['xiaomi/mimo-v2.6-pro', 'xiaomi/mimo-v2.6-flash'],
+      'the retry starts with the next model instead of the one that just failed',
+    );
   } finally {
     global.fetch = originalFetch;
     if (originalOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY;

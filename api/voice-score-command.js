@@ -12,20 +12,33 @@ const rateLimiter = createRateLimiter({
   message: "Too many voice requests. Please wait a few minutes and try again.",
 });
 
-// The planner model must take audio directly and be served by providers that
+// Every planner model must take audio directly and be served by providers that
 // keep no prompts (Zero Data Retention). Google now retains Gemini prompts for
-// abuse monitoring, so Gemini no longer qualifies.
-const DEFAULT_OPENROUTER_MODEL = "xiaomi/mimo-v2.6-flash";
-const DEFAULT_OPENROUTER_FALLBACK_MODELS = ["xiaomi/mimo-v2.6-pro"];
-// With thinking off this model mishears and mis-plans noticeably more often;
+// abuse monitoring, so Gemini no longer qualifies. The hosts of these models
+// get overloaded without warning, so the list spans three separate hosts: the
+// first model is tried first and the others take over when it fails or stalls.
+const DEFAULT_OPENROUTER_MODELS = [
+  "xiaomi/mimo-v2.6-pro",
+  "mistralai/voxtral-small-24b-2507",
+  "xiaomi/mimo-v2.6-flash",
+];
+// Every host reads WAV and MP3. Only a few hosts of these two models read the
+// compressed recordings (M4A, OGG, WebM) that an app version without WAV
+// conversion still uploads.
+const UNIVERSAL_AUDIO_FORMATS = new Set(["wav", "mp3"]);
+const DEFAULT_OPENROUTER_COMPRESSED_AUDIO_MODELS = ["xiaomi/mimo-v2.6-flash", "xiaomi/mimo-v2.6-pro"];
+const MAX_OPENROUTER_MODELS = 4;
+// With thinking off these models mishear and mis-plan noticeably more often;
 // "minimal" costs a few dozen tokens and fixes most of it.
 const DEFAULT_OPENROUTER_REASONING_EFFORT = "minimal";
 const OPENROUTER_REASONING_EFFORTS = new Set(["none", "minimal", "low", "medium", "high"]);
 const DEFAULT_OPENROUTER_MAX_ATTEMPTS = 2;
 // One provider call may take this long before it is abandoned, and the whole
 // request (including a retry) must finish inside the planning budget, so a
-// hung provider can never leave the phone waiting for minutes.
-const OPENROUTER_ATTEMPT_TIMEOUT_MS = 8000;
+// hung provider can never leave the phone waiting for minutes. A healthy host
+// answers in one to two seconds, so a stalled call is given up early enough
+// for the retry, which starts with the next model, to run in full.
+const OPENROUTER_ATTEMPT_TIMEOUT_MS = 5000;
 const VOICE_PLAN_TIME_BUDGET_MS = 12000;
 const MIN_RETRY_TIME_MS = 3000;
 const MAX_BODY_BYTES = 8 * 1024 * 1024;
@@ -666,16 +679,27 @@ function getOpenRouterReasoningEffort() {
   return OPENROUTER_REASONING_EFFORTS.has(configured) ? configured : DEFAULT_OPENROUTER_REASONING_EFFORT;
 }
 
-function getOpenRouterFallbackModels(primaryModel) {
-  const configuredModels = String(process.env.OPENROUTER_FALLBACK_MODELS || "")
+// The models to try, in order. OPENROUTER_MODEL replaces the first and
+// OPENROUTER_FALLBACK_MODELS replaces the rest.
+function getOpenRouterModels(audioFormat) {
+  const defaults = !audioFormat || UNIVERSAL_AUDIO_FORMATS.has(audioFormat)
+    ? DEFAULT_OPENROUTER_MODELS
+    : DEFAULT_OPENROUTER_COMPRESSED_AUDIO_MODELS;
+  const configuredPrimary = String(process.env.OPENROUTER_MODEL || "").trim();
+  const configuredFallbacks = String(process.env.OPENROUTER_FALLBACK_MODELS || "")
     .split(",")
     .map(model => model.trim())
     .filter(Boolean);
   return [...new Set([
-    ...(configuredModels.length ? configuredModels : DEFAULT_OPENROUTER_FALLBACK_MODELS),
-  ])]
-    .filter(model => model !== primaryModel)
-    .slice(0, 3);
+    configuredPrimary || defaults[0],
+    ...(configuredFallbacks.length ? configuredFallbacks : defaults.slice(1)),
+  ])].slice(0, MAX_OPENROUTER_MODELS);
+}
+
+// A retry starts with the next model, so it does not wait on the same stalled host.
+function rotateModels(models, attempt) {
+  const offset = (attempt - 1) % models.length;
+  return [...models.slice(offset), ...models.slice(0, offset)];
 }
 
 function shouldRetryOpenRouterError(error, attempt, maxAttempts) {
@@ -694,9 +718,8 @@ function createOpenRouterError(message, statusCode) {
   return error;
 }
 
-async function fetchOpenRouterPlan(payload, apiKey, timeoutMs = OPENROUTER_ATTEMPT_TIMEOUT_MS) {
-  const primaryModel = process.env.OPENROUTER_MODEL || DEFAULT_OPENROUTER_MODEL;
-  const fallbackModels = getOpenRouterFallbackModels(primaryModel);
+async function fetchOpenRouterPlan(payload, apiKey, timeoutMs = OPENROUTER_ATTEMPT_TIMEOUT_MS, attempt = 1) {
+  const [primaryModel, ...fallbackModels] = rotateModels(getOpenRouterModels(payload.audio?.format), attempt);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
@@ -722,11 +745,10 @@ async function fetchOpenRouterPlan(payload, apiKey, timeoutMs = OPENROUTER_ATTEM
         // JSON, while normalizePlan enforces the server-owned action allowlist.
         response_format: { type: "json_object" },
         // zdr keeps the recording away from any provider that stores prompts,
-        // whatever the OpenRouter account's own privacy setting is. Hosts of
-        // the same model differ several-fold in speed, and only some accept
-        // the M4A/OGG/WebM recordings phones make, so the fastest is tried
-        // first and OpenRouter moves on when a host rejects the recording.
-        provider: { require_parameters: true, zdr: true, sort: "latency" },
+        // whatever the OpenRouter account's own privacy setting is. Not every
+        // model here takes the reasoning setting, so parameters a host does
+        // not support are left for OpenRouter to drop.
+        provider: { zdr: true },
       }),
       signal: controller.signal,
     });
@@ -794,7 +816,7 @@ async function requestOpenRouterPlan(payload) {
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remainingMs = deadline - Date.now();
     try {
-      return await fetchOpenRouterPlan(payload, apiKey, Math.min(OPENROUTER_ATTEMPT_TIMEOUT_MS, remainingMs));
+      return await fetchOpenRouterPlan(payload, apiKey, Math.min(OPENROUTER_ATTEMPT_TIMEOUT_MS, remainingMs), attempt);
     } catch (error) {
       lastError = error;
       if (!shouldRetryOpenRouterError(error, attempt, maxAttempts)
