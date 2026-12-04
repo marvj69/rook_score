@@ -1055,7 +1055,7 @@ test('analytics replays early local-play events through its existing privacy fil
 
 test('production JavaScript stays within the download budgets', () => {
   for (const [file, bytes, gzipBytes] of [
-    ['js/app.bundle.js', 275000, 73000], // Includes menu gesture/lifecycle cleanup; statistics load on demand.
+    ['js/app.bundle.js', 277000, 73500], // Includes menu gesture/lifecycle cleanup and filing games played against the bots; statistics load on demand.
     ['js/voice-score.bundle.js', 60000, 17000],
     ['js/probability-explanation.bundle.js', 26000, 8800],
     ['css/probability-explanation.css', 12000, 2800],

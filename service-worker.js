@@ -1,11 +1,14 @@
 // CACHE_NAME is stamped by scripts/stamp-service-worker.mjs from the contents
 // of the files below, so any runtime change ships a fresh cache automatically.
-const CACHE_NAME = "rook-cache-eb73f7493a9887ec";
+const CACHE_NAME = "rook-cache-e2f75182d443318c";
 const CACHE_NAME_PREFIX = "rook-cache-";
 const OFFLINE_URL = "index.html"; // Use relative path
+// Play vs. Bots: the one other page of a release, opened from the app.
+const PLAY_URL = "play.html";
 
 const urlsToCache = [
   "./index.html",
+  "./play.html",
   "./css/tailwind.css",
   "./css/app.min.css",
   "./css/probability-explanation.css",
@@ -30,6 +33,10 @@ function isAppShellUrl(url) {
   return url.pathname === scopePath || url.pathname === `${scopePath}${OFFLINE_URL}`;
 }
 
+function isPlayPageUrl(url) {
+  return url.pathname === `${new URL(self.registration.scope).pathname}${PLAY_URL}`;
+}
+
 // Look only in this version's cache. caches.match() would search every cache
 // on the origin, and other apps on the shared GitHub Pages origin keep theirs.
 async function matchAppCache(request) {
@@ -51,6 +58,13 @@ async function releaseAsset(request) {
 async function navigationResponse(event) {
   const cachedShell = await getCachedOfflineShell();
   return cachedShell || fetch(event.request);
+}
+
+// Like the shell, the play page comes from this release's cache: it opens
+// offline and never runs ahead of the app that links to it.
+async function playPageResponse(event) {
+  const cachedPage = await matchAppCache(PLAY_URL);
+  return cachedPage || fetch(event.request);
 }
 
 // iOS requests only the launch screen for this device. Keep that image offline.
@@ -80,6 +94,7 @@ self.addEventListener("fetch", (event) => {
 
   if (event.request.mode === "navigate") {
     if (isAppShellUrl(requestUrl)) event.respondWith(navigationResponse(event));
+    else if (isPlayPageUrl(requestUrl)) event.respondWith(playPageResponse(event));
     return;
   }
   // Leave other Pages projects and server routes to the browser.

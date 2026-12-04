@@ -80,6 +80,7 @@ function getLibrarySearchText(game) {
     meta.searchText = foldLibrarySearchText([
       getGameTeamDisplay(game, 'us'),
       getGameTeamDisplay(game, 'dem'),
+      isBotGame(game) ? 'vs bots' : '',
       meta.date ? formatLibraryDate(meta.date, 'full') : '',
       meta.date ? getLibraryGameGroup(game).label : '',
     ].join('\n'));
@@ -343,6 +344,11 @@ function buildLibraryTeamRow(side, name, score, { lead = false, trophy = false, 
     </div>`;
 }
 
+// Marks a game played against the app's bots, in the library and on its detail sheet.
+function buildBotGameChip(game) {
+  return isBotGame(game) ? '<span class="game-chip game-chip--bots">vs bots</span>' : '';
+}
+
 function buildSavedGameCard(game, originalIndex, position = 0, grouped = false) {
   const usDisplay = getGameTeamDisplay(game, 'us');
   const demDisplay = getGameTeamDisplay(game, 'dem');
@@ -378,6 +384,7 @@ function buildSavedGameCard(game, originalIndex, position = 0, grouped = false) 
       </div>
       <div class="game-card__footer">
         <div class="game-card__chips">
+          ${buildBotGameChip(game)}
           ${game.victoryMethod ? `<span class="game-chip game-chip--method">${escapeHtmlValue(game.victoryMethod)}</span>` : ''}
           ${hasWinner && margin ? `<span class="game-chip">Won by ${escapeHtmlValue(String(margin))}</span>` : ''}
         </div>
@@ -489,7 +496,7 @@ function getStatisticsRoster() {
     if (!previous) map.set(entry.key, entry);
     else if (entry.lastPlayed >= previous.lastPlayed) map.set(entry.key, { ...previous, ...entry });
   };
-  getLocalStorage("savedGames", []).forEach(game => {
+  getRatedGames().forEach(game => {
     if (!game || !Array.isArray(game.rounds) || !game.rounds.length) return;
     const parsed = typeof game.timestamp === "number" ? game.timestamp : Date.parse(game.timestamp || "");
     const lastPlayed = Number.isFinite(parsed) ? parsed : 0;

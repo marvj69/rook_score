@@ -1,0 +1,846 @@
+:root {
+  /* Color follows the score keeper this page sits beside: a night-blue
+     ground lit by the two team colors, glass panels with a slate edge, and
+     filled controls with a hard lower lip. The team colors are the ones the
+     player picked in the keeper; theme.js reads them and keeps the ink and
+     text shades below in step. The deck keeps its own four inks, on the same
+     cream stock as the keeper's cards. */
+  --primary-color: #4f8cff;
+  --accent-color: #ff5c5c;
+  --primary-ink: #ffffff;
+  --primary-text: #4f8cff;
+  --primary-ink-shadow: 0 2px 0 rgba(0, 0, 0, .2);
+  --accent-ink: #ffffff;
+  --accent-text: #ff5c5c;
+  --accent-ink-shadow: 0 2px 0 rgba(0, 0, 0, .2);
+
+  --app-background-color: #0a0e27;
+  --panel: #12183a;
+  --glass-layer: rgba(18, 24, 58, .5);
+  --glass-layer-strong: rgba(18, 24, 58, .72);
+  --glass-border-strong: rgba(148, 163, 184, .22);
+  --glass-border-soft: rgba(148, 163, 184, .1);
+  --glass-blur: blur(28px) saturate(200%);
+  --shadow-3d-sm: 0 4px 0 rgba(0, 0, 0, .25), 0 6px 15px rgba(0, 0, 0, .3);
+  --shadow-3d-lg: 0 8px 0 rgba(0, 0, 0, .2), 0 14px 35px rgba(0, 0, 0, .4);
+  --shadow-3d-pressed: 0 2px 0 rgba(0, 0, 0, .25), 0 3px 8px rgba(0, 0, 0, .2);
+
+  --text: #f1f5f9;
+  --text-strong: #f8fafc;
+  --muted: rgba(203, 213, 225, .8);
+  --faint: rgba(148, 163, 184, .85);
+  --line: rgba(148, 163, 184, .16);
+  --surface: rgba(255, 255, 255, .05);
+  --surface-press: rgba(255, 255, 255, .09);
+
+  --gold: #fbbf24;
+  --gold-action: #f59e0b;
+  --gold-ink: #261700;
+  --danger: #f87171;
+  --danger-action: #dc2626;
+  --success: #34d399;
+  --success-action: #10b981;
+  --success-ink: #032419;
+
+  --paper: #fffdf6;
+  --paper-dim: #f1e9d6;
+  --ink: #0b1020;
+  --red: #dc2626;
+  --yellow: #fbbf24;
+  --green: #15803d;
+  --black: #0b1020;
+
+  /* The two web faces load after the page does and are missing offline, so
+     each stack falls back to a face of the same build that phones carry:
+     a heavy condensed one for display, the system face for reading. */
+  --display: 'Big Shoulders Display', 'Avenir Next Condensed', 'DIN Condensed', 'Roboto Condensed', sans-serif-condensed, 'Arial Narrow', Impact, sans-serif;
+  --body: 'Atkinson Hyperlegible Next', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --bounce: cubic-bezier(.34, 1.56, .64, 1);
+  --pace: 1;
+  color-scheme: dark;
+}
+
+/* Which team an element belongs to. Everything team-colored reads these four. */
+.we { --team: var(--primary-color); --team-ink: var(--primary-ink); --team-text: var(--primary-text); --team-ink-shadow: var(--primary-ink-shadow); }
+.they { --team: var(--accent-color); --team-ink: var(--accent-ink); --team-text: var(--accent-text); --team-ink-shadow: var(--accent-ink-shadow); }
+
+*, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; }
+html { background: var(--app-background-color); }
+/* The page's ground, and the same ground again for the notice that covers the table on a phone held sideways. */
+body, .upright {
+  /* Two wide hazes through the middle, then a glow of our color top left, theirs top right, ours again low down. */
+  background:
+    radial-gradient(circle at 54% 53%, color-mix(in srgb, var(--primary-color) 20%, transparent), color-mix(in srgb, var(--primary-color) 3%, transparent) 46vmax, transparent 60vmax),
+    radial-gradient(circle at 48% 52%, color-mix(in srgb, var(--accent-color) 17%, transparent), color-mix(in srgb, var(--accent-color) 2%, transparent) 42vmax, transparent 58vmax),
+    radial-gradient(ellipse 80% 60% at 15% 20%, color-mix(in srgb, var(--primary-color) 35%, transparent), transparent 55%),
+    radial-gradient(ellipse 70% 55% at 80% 15%, color-mix(in srgb, var(--accent-color) 30%, transparent), transparent 50%),
+    radial-gradient(ellipse 50% 40% at 50% 85%, color-mix(in srgb, var(--primary-color) 18%, transparent), transparent 50%),
+    linear-gradient(155deg, #05091a 0%, #0b112a 35%, #0e1535 65%, #080d22 100%);
+  background-color: var(--app-background-color);
+}
+body {
+  color: var(--text-strong);
+  font: 400 15px/1.45 var(--body);
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+[hidden] { display: none !important; }
+/* Held back for a moment while the web faces arrive, so the opening screen is drawn once (see faces.js). */
+.faces-wait #app { visibility: hidden; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
+a { color: inherit; text-decoration: none; touch-action: manipulation; }
+button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 2px; }
+h1, h2, h3, p { margin: 0; }
+
+#app {
+  position: relative;
+  height: 100%;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+/* The opening screen has no ground of its own, so the table underneath steps out of the way while it is up. */
+#hud, #stage { transition: visibility 0s; }
+#app.at-home #hud, #app.at-home #stage { visibility: hidden; transition: visibility 0s .45s; }
+.probe { position: absolute; visibility: hidden; pointer-events: none; padding-bottom: env(safe-area-inset-bottom); }
+
+/* ---------- Scoreboard ---------- */
+
+#hud {
+  position: relative;
+  z-index: 5;
+  display: grid;
+  grid-template-columns: 40px 1fr auto 1fr 40px;
+  align-items: center;
+  column-gap: 8px;
+  padding: calc(8px + env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
+}
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: var(--glass-layer-strong);
+  box-shadow: inset 0 0 0 1.5px var(--glass-border-strong), 0 3px 0 rgba(0, 0, 0, .25), 0 6px 14px rgba(0, 0, 0, .3);
+  color: #fff;
+  transition: transform .18s var(--bounce), box-shadow .18s;
+}
+.icon-btn:active { transform: translateY(2px); box-shadow: inset 0 0 0 1.5px var(--glass-border-strong), 0 1px 0 rgba(0, 0, 0, .25); }
+.icon-btn svg { width: 22px; height: 22px; }
+.icon-btn:disabled { opacity: .4; cursor: default; }
+.score { display: flex; flex-direction: column; gap: 3px; line-height: 1; min-width: 0; }
+.score .lbl { display: flex; align-items: center; gap: 5px; font: 700 12px/1 var(--body); color: rgba(226, 232, 240, .85); }
+.score .lbl::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--team); box-shadow: 0 0 10px color-mix(in srgb, var(--team) 70%, transparent); }
+.score b { font: 900 30px/.9 var(--display); letter-spacing: .01em; font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--team-text) 70%, #fff); text-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
+.score.they { align-items: flex-end; }
+.score.they .lbl { flex-direction: row-reverse; }
+.contract {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px 0 7px;
+  border-radius: 18px;
+  background: var(--glass-layer-strong);
+  box-shadow: inset 0 0 0 1.5px var(--glass-border-strong);
+  color: var(--text);
+  font: 700 13px/1 var(--body);
+  white-space: nowrap;
+}
+.contract .tile { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--paper); background: var(--c, transparent); flex: none; }
+.contract b { font: 900 24px/.9 var(--display); font-variant-numeric: tabular-nums; color: #fff; }
+.contract.plain { padding-left: 12px; }
+.meter {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 34px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  transition: opacity .3s;
+}
+.meter.off { opacity: 0; }
+.m-num { font: 900 17px/1 var(--display); font-variant-numeric: tabular-nums; color: color-mix(in srgb, var(--primary-text) 70%, #fff); }
+.m-num.they { text-align: right; color: color-mix(in srgb, var(--accent-text) 70%, #fff); }
+.m-track { position: relative; height: 8px; border-radius: 4px; background: rgba(4, 8, 26, .55); box-shadow: inset 0 0 0 1px var(--line); }
+.m-track i { position: absolute; top: 0; bottom: 0; width: 0; border-radius: 4px; transition: width .5s var(--ease); }
+#m-fill-we { left: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--primary-color) 78%, #fff), var(--primary-color)); box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 60%, transparent); }
+#m-fill-they { right: 0; background: linear-gradient(270deg, color-mix(in srgb, var(--accent-color) 78%, #fff), var(--accent-color)); box-shadow: 0 0 12px color-mix(in srgb, var(--accent-color) 60%, transparent); }
+#m-tick { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--app-background-color); transition: left .4s var(--ease); }
+
+/* ---------- Table ---------- */
+
+/* touch-action: none keeps a finger slid across the hand, or flicked up to play, from being taken over as a page pan. */
+#stage { position: relative; flex: 1; min-height: 0; --cw: 64px; touch-action: none; }
+#oval { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; transition: opacity .3s; }
+#oval .felt { fill: rgba(255, 255, 255, .04); stroke: var(--glass-border-strong); stroke-width: 2; }
+/* Trump runs round the table as a ribbon of its color on a cream edge, the way every card carries its color, so black shows too. */
+#oval .casing, #oval .ring { fill: none; opacity: 0; transition: opacity .4s, stroke .4s; }
+#app.has-trump #oval .casing { stroke: var(--paper); stroke-width: 7; opacity: .9; }
+#app.has-trump #oval .ring { stroke: var(--trump-c); stroke-width: 3.5; opacity: 1; }
+#app.nesting #oval, #app.nesting #seats { opacity: 0; }
+#seats { transition: opacity .3s; }
+
+.seat { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; }
+.seat .tag {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border-radius: 14px;
+  background: rgba(18, 24, 58, .94);
+  box-shadow: inset 0 0 0 1.5px var(--glass-border-strong), 0 3px 0 rgba(0, 0, 0, .25), 0 6px 14px rgba(0, 0, 0, .3);
+  color: var(--text);
+  font: 700 13px/1 var(--body);
+  white-space: nowrap;
+}
+.seat .tag::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--team); box-shadow: 0 0 10px color-mix(in srgb, var(--team) 70%, transparent); }
+/* Whoever is to act lights up in their team's color. */
+.seat.turn .tag {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--team) 80%, #fff), var(--team));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--team) 55%, #fff), 0 3px 0 color-mix(in srgb, var(--team) 50%, #000), 0 0 22px color-mix(in srgb, var(--team) 60%, transparent);
+  color: var(--team-ink);
+}
+.seat.turn .tag::before { background: var(--team-ink); box-shadow: none; animation: blink .9s ease-in-out infinite; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
+.bidchip {
+  font: 900 16px/1 var(--display);
+  padding: 3px 6px 2px;
+  margin-right: -5px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--team) 24%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--team) 45%, transparent);
+  color: color-mix(in srgb, var(--team) 35%, #fff);
+  font-variant-numeric: tabular-nums;
+}
+.seat.turn .bidchip { background: rgba(0, 0, 0, .22); box-shadow: none; color: var(--team-ink); }
+/* At the side seats the bid sits above the name, so the tag stays narrow and clear of the cards in the middle. */
+.seat[data-seat="1"] .bidchip, .seat[data-seat="3"] .bidchip {
+  position: absolute;
+  left: calc(50% - 7px);
+  bottom: calc(100% + 5px);
+  transform: translateX(-50%);
+  margin: 0;
+  background: color-mix(in srgb, var(--team) 24%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--team) 45%, transparent), 0 2px 0 rgba(0, 0, 0, .25);
+  color: color-mix(in srgb, var(--team) 35%, #fff);
+}
+.dealer {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  margin: -15px 0 0 calc(var(--tw, 60px) / 2 - 2px);
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 70%, #fff), var(--gold));
+  color: var(--gold-ink);
+  font: 700 10px/18px var(--body);
+  text-align: center;
+  box-shadow: 0 2px 0 color-mix(in srgb, var(--gold) 55%, #000), 0 0 10px rgba(251, 191, 36, .45);
+}
+.bubble {
+  position: absolute;
+  transform: translate(-50%, -50%) scale(1);
+  padding: 5px 10px 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--team) 24%, var(--panel));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--team) 45%, transparent), 0 3px 0 rgba(0, 0, 0, .25);
+  color: color-mix(in srgb, var(--team) 35%, #fff);
+  font: 900 24px/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: transform .25s var(--ease), opacity .2s;
+}
+.bubble.pass { background: color-mix(in srgb, #94a3b8 14%, var(--panel)); box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); font: 700 12px/1 var(--body); padding: 6px 9px; }
+/* The bid that stands is filled in. */
+.bubble.high {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--team) 80%, #fff), var(--team));
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--team) 55%, #fff), 0 3px 0 color-mix(in srgb, var(--team) 50%, #000), 0 0 22px color-mix(in srgb, var(--team) 60%, transparent);
+  color: var(--team-ink);
+  text-shadow: var(--team-ink-shadow);
+}
+.bubble.new { animation: pop .3s var(--ease); }
+@keyframes pop { from { transform: translate(-50%, -50%) scale(.5); opacity: 0; } }
+.seat[data-seat="1"] .bubble { margin: -32px 0 0 4px; }
+.seat[data-seat="3"] .bubble { margin: -32px 0 0 -4px; }
+.seat[data-seat="2"] .bubble { margin: 0 0 0 calc(var(--tw, 60px) / 2 + 30px); }
+.seat[data-seat="0"] .bubble { margin: 0 0 0 calc(var(--tw, 60px) / 2 + 30px); }
+
+#nest-label {
+  position: absolute;
+  transform: translate(-50%, 0);
+  font: 700 12px/1 var(--body);
+  color: var(--muted);
+  pointer-events: none;
+  transition: opacity .25s;
+}
+#hint {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  transform: translateY(-50%);
+  text-align: center;
+  font: 700 14px/1.2 var(--body);
+  color: var(--text-strong);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, .35);
+  pointer-events: none;
+  z-index: 6;
+  text-wrap: balance;
+}
+#hint.nudge { animation: nudge .3s; }
+@keyframes nudge { 30% { transform: translateY(-50%) scale(1.06); } }
+
+#pop { position: absolute; inset: 0; z-index: 8; pointer-events: none; }
+/* An announcement card. Its glow is the team's color, or the trump color being named. */
+.stamp {
+  --tone: var(--team, var(--c, var(--primary-color)));
+  position: absolute;
+  transform: translate(-50%, -50%) rotate(-3deg);
+  padding: 14px 20px 12px;
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 70% at 50% -12%, color-mix(in srgb, var(--tone) 32%, transparent), transparent 62%),
+    linear-gradient(180deg, rgba(30, 38, 84, .97), rgba(15, 20, 50, .98));
+  border: 1px solid var(--glass-border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px rgba(0, 0, 0, .25), 0 28px 64px -16px rgba(0, 0, 0, .7);
+  color: var(--text-strong);
+  text-align: center;
+  white-space: nowrap;
+  animation: stamp-in .4s var(--ease) both;
+}
+.stamp.out { animation: stamp-out .25s ease-in both; }
+.stamp small { display: block; font: 700 13px/1.2 var(--body); color: rgba(203, 213, 225, .9); }
+.stamp b { display: block; margin-top: 3px; font: 900 46px/.95 var(--display); letter-spacing: .01em; color: color-mix(in srgb, var(--team-text, #fff) 60%, #fff); text-shadow: 0 3px 0 rgba(0, 0, 0, .25); }
+.stamp.s-red b, .stamp.s-yellow b, .stamp.s-green b, .stamp.s-black b {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 5px 14px 1px;
+  border-radius: 12px;
+  border: 2.5px solid var(--paper);
+  background: var(--c);
+  color: var(--on);
+  text-shadow: none;
+}
+@keyframes stamp-in { from { transform: translate(-50%, -50%) rotate(-9deg) scale(1.6); opacity: 0; } }
+@keyframes stamp-out { to { transform: translate(-50%, -50%) rotate(-3deg) scale(.8); opacity: 0; } }
+.plus {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font: 900 40px/1 var(--display);
+  color: color-mix(in srgb, var(--team-text) 55%, #fff);
+  text-shadow: 0 2px 0 rgba(0, 0, 0, .5), 0 0 18px color-mix(in srgb, var(--team) 85%, transparent);
+  animation: plus 1s var(--ease) both;
+}
+@keyframes plus { 0% { opacity: 0; transform: translate(-50%, -20%) scale(.6); } 25% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -140%) scale(1); } }
+
+/* ---------- Cards ---------- */
+
+#cards { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.card {
+  --u: calc(var(--cw) / 10);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--cw);
+  height: calc(var(--cw) * 1.42);
+  transform-origin: 50% 50%;
+  transition: transform calc(var(--move, .34s) * var(--pace)) var(--ease), opacity calc(.28s * var(--pace)) ease;
+  will-change: transform;
+  perspective: 700px;
+}
+.card.static { position: relative; transition: none; will-change: auto; flex: none; }
+.card-in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform calc(.4s * var(--pace)) var(--ease); }
+.card.down .card-in { transform: rotateY(180deg); }
+.face, .back {
+  position: absolute;
+  inset: 0;
+  border-radius: calc(var(--u) * .95);
+  background: linear-gradient(170deg, var(--paper), var(--paper-dim));
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  box-shadow: 0 0 0 1px rgba(11, 16, 32, .34), 0 calc(var(--u) * .35) 0 rgba(0, 0, 0, .26), 0 calc(var(--u) * .7) calc(var(--u) * 1.1) rgba(0, 0, 0, .34);
+  overflow: hidden;
+  transition: box-shadow .15s, filter .2s;
+}
+.back { transform: rotateY(180deg); }
+.back::before { content: ""; position: absolute; inset: calc(var(--u) * .45); border-radius: calc(var(--u) * .55); background: linear-gradient(160deg, #2a3474, #141b46); }
+.back::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(var(--u) * 4.4);
+  height: calc(var(--u) * 5);
+  transform: translate(-50%, -50%);
+  background: linear-gradient(90deg, var(--red) 0 21%, transparent 21% 26.3%, var(--yellow) 26.3% 47.3%, transparent 47.3% 52.6%, var(--green) 52.6% 73.6%, transparent 73.6% 79%, var(--paper) 79% 100%);
+}
+.field {
+  position: absolute;
+  inset: calc(var(--u) * .45);
+  border-radius: calc(var(--u) * .55);
+  background: var(--c);
+  color: var(--on);
+  overflow: hidden;
+}
+.s-red { --c: var(--red); --on: var(--paper); }
+.s-yellow { --c: var(--yellow); --on: var(--gold-ink); }
+.s-green { --c: var(--green); --on: var(--paper); }
+.s-black { --c: var(--black); --on: var(--paper); }
+.s-bird { --c: var(--paper-dim); --on: var(--ink); }
+.idx {
+  position: absolute;
+  left: calc(var(--u) * .15);
+  top: calc(var(--u) * .5);
+  width: calc(var(--u) * 3);
+  text-align: center;
+  font: 900 calc(var(--u) * 3.1)/.8 var(--display);
+  letter-spacing: -.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.idx i { display: block; width: calc(var(--u) * 1.05); height: calc(var(--u) * 1.05); margin: calc(var(--u) * .6) auto 0; background: currentColor; }
+.s-red .idx i { border-radius: 50%; }
+.s-yellow .idx i { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.s-green .idx i { clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.idx svg { display: block; width: calc(var(--u) * 2.7); height: calc(var(--u) * 2.7); margin: 0 auto; }
+.num {
+  position: absolute;
+  right: calc(var(--u) * .35);
+  bottom: calc(var(--u) * -.55);
+  font: 900 calc(var(--u) * 8.6)/1 var(--display);
+  letter-spacing: -.03em;
+  font-variant-numeric: lining-nums;
+}
+.num.two { font-size: calc(var(--u) * 7.8); bottom: calc(var(--u) * -.35); }
+.coin {
+  position: absolute;
+  left: calc(var(--u) * .3);
+  bottom: calc(var(--u) * .35);
+  width: calc(var(--u) * 2.7);
+  height: calc(var(--u) * 2.7);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  font: 900 calc(var(--u) * 1.8)/calc(var(--u) * 2.75) var(--display);
+  text-align: center;
+  font-variant-numeric: lining-nums;
+}
+.s-yellow .coin, .s-bird .coin { background: var(--ink); color: var(--paper); }
+.art { position: absolute; left: 22%; right: 6%; top: 14%; }
+.art svg { display: block; width: 100%; height: auto; }
+.bird-eye { fill: var(--c); }
+.bird-wing { fill: none; stroke: var(--c); stroke-width: 4; stroke-linecap: round; }
+.bird-leg { fill: none; stroke: currentColor; stroke-width: 3.5; stroke-linecap: round; }
+.stripes { position: absolute; left: 0; right: 0; bottom: 0; height: calc(var(--u) * 1.5); display: flex; }
+.stripes i { flex: 1; transition: background .4s; }
+.stripes i:nth-child(1) { background: var(--red); }
+.stripes i:nth-child(2) { background: var(--yellow); }
+.stripes i:nth-child(3) { background: var(--green); }
+.stripes i:nth-child(4) { background: var(--black); }
+#app.has-trump .stripes i { background: var(--trump-c); }
+.s-bird .coin { bottom: calc(var(--u) * 1.85); }
+
+.card.dim .face { filter: brightness(.5) saturate(.5); }
+/* The lifted card is ringed in our color; the card that takes a trick is ringed in gold. */
+.card.armed .face { box-shadow: 0 0 0 2.5px #fff, 0 0 0 5px var(--primary-color), 0 0 22px color-mix(in srgb, var(--primary-color) 75%, transparent), 0 calc(var(--u) * 1) calc(var(--u) * 1.4) rgba(0, 0, 0, .5); }
+.card.win .face { box-shadow: 0 0 0 2.5px #fff, 0 0 0 5.5px var(--gold), 0 0 26px rgba(251, 191, 36, .6); }
+.card.locked .face { filter: brightness(.58) saturate(.6); }
+.card.shake .card-in { animation: shake .3s; }
+@keyframes shake { 25% { transform: translateX(-5%); } 75% { transform: translateX(5%); } }
+/* A card that came out of the nest. The tag sits low on the left, the part of a card that still shows in an overlapped row. */
+.card.fresh .face::after {
+  content: "nest";
+  position: absolute;
+  left: calc(var(--u) * .8);
+  top: calc(var(--u) * 5.75);
+  padding: calc(var(--u) * .26) calc(var(--u) * .55) calc(var(--u) * .36);
+  border-radius: calc(var(--u) * 1);
+  background: var(--paper);
+  color: var(--ink);
+  font: 700 calc(var(--u) * 1.38)/1 var(--body);
+}
+.card.fresh.s-yellow .face::after, .card.fresh.s-bird .face::after { background: var(--ink); color: var(--paper); }
+
+/* ---------- Buttons ---------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 20px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, .22);
+  background: rgba(255, 255, 255, .07);
+  font: 700 16px/1.1 var(--body);
+  color: #e2e8f0;
+  transition: transform .18s var(--bounce), box-shadow .18s, opacity .2s, filter .2s;
+}
+.btn:active { transform: translateY(1px) scale(.97); }
+/* The one filled button on a screen. It takes our color unless the sheet it sits in sets a tone of its own. */
+.btn.primary {
+  --btn-a: var(--dialog-action, var(--primary-color));
+  border: 2px solid color-mix(in srgb, var(--btn-a) 60%, #fff);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--btn-a) 82%, #fff), var(--btn-a));
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--btn-a) 50%, #000), 0 16px 32px -12px color-mix(in srgb, var(--btn-a) 80%, transparent);
+  color: var(--dialog-on-action, var(--primary-ink));
+  text-shadow: var(--dialog-ink-shadow, var(--primary-ink-shadow));
+}
+.btn.primary:active { transform: translateY(4px); box-shadow: 0 1px 0 color-mix(in srgb, var(--btn-a) 50%, #000); }
+.btn.primary:focus-visible { outline-color: #fff; }
+.btn:disabled { opacity: .45; filter: saturate(.5); cursor: default; }
+.btn.primary:disabled { box-shadow: 0 5px 0 color-mix(in srgb, var(--btn-a) 50%, #000); transform: none; }
+.btn.wide { width: 100%; }
+.link { font: 700 15px/1 var(--body); color: rgba(203, 213, 225, .85); text-decoration: underline; text-underline-offset: 3px; padding: 10px 0; }
+.link:active { color: #fff; }
+
+/* ---------- Bidding panel ---------- */
+
+#bidpanel {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  z-index: 20;
+  padding: 14px 14px 16px;
+  border-radius: 22px;
+  background: rgba(18, 24, 58, .95);
+  border: 2px solid var(--glass-border-strong);
+  box-shadow: var(--shadow-3d-lg), 0 20px 50px -20px rgba(8, 30, 80, .7);
+  color: var(--text);
+  transition: transform .3s var(--ease), opacity .2s, visibility 0s;
+}
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  #bidpanel { background: rgba(18, 24, 58, .8); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+}
+#bidpanel.shut { opacity: 0; transform: translateY(20px); pointer-events: none; visibility: hidden; transition: transform .3s var(--ease), opacity .2s, visibility 0s .3s; }
+.bid-info { font: 400 14px/1.3 var(--body); text-align: center; min-height: 18px; color: rgba(203, 213, 225, .9); }
+.bid-row { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 2px; }
+.bid-value { min-width: 120px; text-align: center; font: 900 68px/.95 var(--display); font-variant-numeric: tabular-nums; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .25); }
+.step-btn { width: 48px; height: 48px; border-radius: 50%; border: 1px solid rgba(148, 163, 184, .22); background: rgba(255, 255, 255, .07); color: #e2e8f0; font: 700 26px/1 var(--body); display: grid; place-items: center; transition: transform .18s var(--bounce); }
+.step-btn:active { transform: scale(.92); }
+.step-btn:disabled { opacity: .3; }
+.ruler-wrap { position: relative; margin: 6px -14px 0; }
+.ruler-wrap::after { content: ""; position: absolute; left: 50%; top: 0; width: 3px; height: 22px; margin-left: -1.5px; background: var(--primary-text); border-radius: 2px; box-shadow: 0 0 10px color-mix(in srgb, var(--primary-color) 80%, transparent); pointer-events: none; }
+.ruler {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  padding: 0 calc(50% - 15px);
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x;
+}
+.ruler::-webkit-scrollbar { display: none; }
+.ruler i { flex: none; width: 30px; height: 44px; scroll-snap-align: center; position: relative; font: 700 11px/1 var(--body); font-style: normal; color: var(--faint); text-align: center; padding-top: 28px; }
+.ruler i::before { content: ""; position: absolute; left: 50%; top: 0; width: 2px; height: 10px; margin-left: -1px; background: #94a3b8; opacity: .5; }
+.ruler i.ten::before { height: 18px; opacity: 1; }
+.bid-actions { display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; margin-top: 8px; }
+
+/* ---------- Trump and nest ---------- */
+
+#nestui {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 12px calc(12px + env(safe-area-inset-bottom));
+  gap: 8px;
+  transition: opacity .3s, visibility 0s;
+}
+#nestui.shut { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+.nest-title { font: 900 30px/1 var(--display); letter-spacing: .01em; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
+.step { display: flex; align-items: baseline; gap: 8px; font: 700 15px/1.2 var(--body); color: var(--text); }
+.step .n {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--primary-color) 78%, #fff), var(--primary-color));
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--primary-color) 55%, #000);
+  color: var(--primary-ink);
+  font: 900 16px/22px var(--display);
+  text-align: center;
+  align-self: center;
+}
+.step small { font: 400 13px/1.25 var(--body); color: var(--muted); }
+.trumps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.trump-opt {
+  position: relative;
+  height: 58px;
+  border-radius: 14px;
+  border: 3px solid var(--paper);
+  background: var(--c);
+  color: var(--on);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 0 7px 6px;
+  text-align: left;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, .28);
+  transition: transform .15s var(--ease), box-shadow .15s;
+}
+.trump-opt b { font: 900 clamp(18px, 5.8vw, 22px)/.9 var(--display); letter-spacing: .01em; }
+.trump-opt small { font: 700 11px/1.1 var(--body); opacity: .9; white-space: nowrap; }
+.trump-opt[aria-checked="true"] { transform: translateY(-4px); box-shadow: 0 0 0 3px var(--app-background-color), 0 0 0 6px #fff, 0 0 26px color-mix(in srgb, var(--c) 75%, transparent); }
+.trump-opt[aria-checked="true"]::after {
+  content: "";
+  position: absolute;
+  right: -8px;
+  top: -8px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230b1020' stroke-width='4.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 12.5l4.3 4.3L18.5 7.5'/%3E%3C/svg%3E") center / 14px no-repeat;
+  box-shadow: 0 0 0 2.5px var(--app-background-color);
+}
+.tray { display: flex; justify-content: center; gap: 8px; padding: 2px 0; }
+.tray i { flex: none; width: calc(var(--cw) * .82); height: calc(var(--cw) * .82 * 1.42); border-radius: 8px; border: 2px dashed rgba(148, 163, 184, .45); background: rgba(4, 8, 26, .35); }
+.nest-hand { flex: 1; min-height: 0; }
+.nest-foot { display: flex; }
+
+/* ---------- Sheets ---------- */
+
+.sheet { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, .6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: fade .2s both; }
+.sheet.center { align-items: center; padding: 16px; background: rgba(3, 6, 20, .62); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+@keyframes fade { from { opacity: 0; } }
+.panel {
+  width: 100%;
+  max-width: 520px;
+  max-height: 94%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, .35) transparent;
+  background: rgba(18, 24, 58, .94);
+  border: 2px solid var(--glass-border-strong);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -18px 50px -12px rgba(8, 15, 40, .55);
+  color: var(--text);
+  padding: 22px 18px calc(18px + env(safe-area-inset-bottom));
+  animation: rise .32s var(--ease) both;
+  -webkit-user-select: text;
+  user-select: text;
+}
+/* A tone colors the glow along the top of a sheet, and the filled button when it names an action color too. */
+.tone-success { --dialog-tone: var(--success); }
+.tone-gold { --dialog-tone: var(--gold); }
+.tone-danger { --dialog-tone: var(--danger); }
+.tone-danger.acts { --dialog-action: var(--danger-action); --dialog-on-action: #ffffff; --dialog-ink-shadow: 0 2px 0 rgba(0, 0, 0, .2); }
+.panel.tone-success, .panel.tone-gold, .panel.tone-danger {
+  background:
+    radial-gradient(120% 260px at 50% -70px, color-mix(in srgb, var(--dialog-tone) 30%, transparent), transparent 70%),
+    rgba(18, 24, 58, .94);
+}
+.sheet.center .panel {
+  border: 1px solid var(--glass-border-strong);
+  border-radius: 24px;
+  padding-bottom: 18px;
+  background:
+    radial-gradient(120% 70% at 50% -12%, color-mix(in srgb, var(--dialog-tone, var(--primary-color)) 26%, transparent), transparent 62%),
+    linear-gradient(180deg, rgba(30, 38, 84, .97), rgba(15, 20, 50, .98));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 0 0 1px rgba(0, 0, 0, .25), 0 28px 64px -16px rgba(0, 0, 0, .7);
+}
+@keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+.panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.panel h2 { font: 900 44px/.92 var(--display); letter-spacing: .005em; text-wrap: balance; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
+.panel h3 { font: 900 22px/1 var(--display); letter-spacing: .01em; margin: 18px 0 6px; color: var(--text-strong); }
+.panel p { max-width: 60ch; color: rgba(203, 213, 225, .9); }
+.panel p + p { margin-top: 8px; }
+.close { flex: none; width: 40px; height: 40px; border-radius: 50%; background: rgba(148, 163, 184, .12); color: rgba(226, 232, 240, .9); display: grid; place-items: center; font: 700 22px/1 var(--body); }
+.close:active { background: var(--surface-press); color: #fff; }
+.lede { font: 400 16px/1.4 var(--body); margin-bottom: 14px; }
+/* Where a finished game went. */
+.panel p.kept { display: flex; align-items: flex-start; gap: 8px; margin: -4px 0 12px; font: 700 14px/1.35 var(--body); color: color-mix(in srgb, var(--success) 78%, #fff); }
+.panel p.kept::before { content: ""; flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 50%; background: var(--success-action) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23032419' stroke-width='3.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 12.5 4 4 8-9'/%3E%3C/svg%3E") center / 12px no-repeat; }
+.panel p.kept.not { color: #fcd34d; }
+.panel p.kept.not::before { background: var(--gold); content: "!"; color: #1f2937; font: 700 12px/18px var(--body); text-align: center; }
+.verdict {
+  --v: #475569;
+  --v-on: #ffffff;
+  display: inline-block;
+  padding: 5px 12px 2px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--v) 84%, #fff), var(--v));
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--v) 55%, #000), 0 12px 26px -10px color-mix(in srgb, var(--v) 75%, transparent);
+  color: var(--v-on);
+  text-shadow: none;
+}
+.verdict.good { --v: var(--success-action); --v-on: var(--success-ink); }
+.verdict.bad { --v: var(--danger-action); --v-on: #ffffff; }
+.verdict.win { --v: var(--gold-action); --v-on: var(--gold-ink); }
+
+.pad { width: 100%; border-collapse: collapse; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+.pad th, .pad td { padding: 8px 4px; text-align: right; border-bottom: 1px solid var(--line); font: 400 15px/1.2 var(--body); color: var(--text); }
+.pad th:first-child, .pad td:first-child { text-align: left; }
+.pad thead th { font: 700 13px/1 var(--body); border-bottom: 1.5px solid rgba(148, 163, 184, .34); color: var(--faint); }
+.pad thead th.we, .pad thead th.they { color: color-mix(in srgb, var(--team-text) 70%, #fff); }
+.pad td.big { font: 900 30px/.9 var(--display); color: color-mix(in srgb, var(--team-text, #fff) 70%, #fff); }
+.pad tr.total td { border-bottom: 0; padding-top: 10px; }
+.pad .neg { color: #fca5a5; }
+.pad .dot { display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--c); vertical-align: -1px; margin-right: 6px; box-shadow: 0 0 0 1.5px var(--paper); }
+.pad small { display: block; font: 400 12px/1.2 var(--body); color: var(--faint); }
+.minis { display: flex; gap: 6px; margin-top: 8px; padding-bottom: 4px; --cw: 46px; }
+.trick-view { position: relative; height: 290px; --cw: 76px; margin: 4px 0 8px; }
+.trick-view .slot { position: absolute; display: flex; flex-direction: column; align-items: center; gap: 6px; transform: translate(-50%, -50%); font: 700 12px/1 var(--body); color: var(--muted); }
+.trick-view .slot.won .card .face { box-shadow: 0 0 0 2.5px #fff, 0 0 0 5.5px var(--gold), 0 0 26px rgba(251, 191, 36, .6); }
+.trick-view .slot.won > span { margin-top: 5px; color: var(--gold); }
+.actions { display: flex; flex-direction: column; gap: 12px; margin-top: 18px; padding-bottom: 5px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 12px 0; border-bottom: 1px solid var(--line); font: 700 15px/1.2 var(--body); color: var(--text); text-align: left; }
+.row small { display: block; font: 400 13px/1.3 var(--body); color: var(--muted); margin-top: 2px; }
+.row .go { flex: none; display: flex; align-items: center; gap: 8px; color: var(--faint); }
+.row .go svg { width: 18px; height: 18px; }
+.switch { flex: none; width: 54px; height: 32px; border-radius: 16px; position: relative; background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px 3px rgba(0, 0, 0, .2); transition: background .2s, box-shadow .2s; }
+.switch::after { content: ""; position: absolute; left: 4px; top: 4px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .2), 0 1px 1px rgba(0, 0, 0, .1); transition: transform .2s var(--ease), background .2s; }
+.switch[aria-checked="true"] { background: var(--primary-color); box-shadow: inset 0 1px 2px rgba(255, 255, 255, .15), 0 0 0 1px rgba(255, 255, 255, .1), 0 8px 20px color-mix(in srgb, var(--primary-color) 30%, transparent); }
+.switch[aria-checked="true"]::after { transform: translateX(22px); background: var(--primary-ink); }
+.rules p { margin-top: 6px; }
+.rules .pts { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 6px 14px; margin: 8px 0 2px; font: 700 14px/1.2 var(--body); color: var(--muted); }
+.rules .pts b { font: 900 26px/.9 var(--display); display: block; color: #fff; }
+
+/* ---------- Opening screen ---------- */
+
+#home {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: calc(26px + env(safe-area-inset-top)) 22px calc(20px + env(safe-area-inset-bottom));
+  overflow: hidden;
+  transition: opacity .35s, transform .45s var(--ease), visibility 0s;
+}
+#home.away { opacity: 0; transform: translateY(-3%); pointer-events: none; visibility: hidden; transition: opacity .35s, transform .45s var(--ease), visibility 0s .45s; }
+/* The way back to the score keeper: a quiet pill in the corner, clear of the wordmark. */
+.home-back {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top));
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 14px 0 8px;
+  border-radius: 999px;
+  background: var(--glass-layer);
+  box-shadow: inset 0 0 0 1.5px var(--glass-border-strong);
+  font: 700 15px/1 var(--body);
+  color: rgba(226, 232, 240, .92);
+  transition: transform .18s var(--bounce);
+}
+.home-back:active { transform: translateY(1px) scale(.97); color: #fff; }
+.home-back svg { width: 20px; height: 20px; transform: scaleX(-1); }
+.mark { display: flex; gap: 6px; height: 13px; width: 96px; margin: 1px 0 15px 1px; }
+.mark i { flex: 1; border-radius: 3px; box-shadow: 0 0 0 1.5px var(--paper); }
+.mark i:nth-child(1) { background: var(--red); }
+.mark i:nth-child(2) { background: var(--yellow); }
+.mark i:nth-child(3) { background: var(--green); }
+.mark i:nth-child(4) { background: var(--black); }
+.wordmark { font: 900 clamp(76px, 27vw, 132px)/.82 var(--display); letter-spacing: -.005em; color: #fff; text-shadow: 0 4px 0 rgba(0, 0, 0, .2), 0 6px 20px rgba(0, 0, 0, .3); }
+.home-sub { margin-top: 16px; max-width: 26ch; font: 400 17px/1.35 var(--body); color: rgba(226, 232, 240, .86); }
+/* The cards and the buttons travel together: under the name on an upright phone, beside it on one held sideways. */
+.home-side { display: contents; }
+.hero { position: relative; flex: 1; min-height: 150px; --cw: clamp(86px, 29vw, 128px); }
+/* The fan is cut to the room it is given, so on a short screen it never lies across the words around it. */
+@supports (width: 1cqh) {
+  .hero { min-height: 96px; container-type: size; --cw: min(clamp(86px, 29vw, 128px), 44cqh); }
+}
+.hero .card { position: absolute; left: 50%; top: 50%; margin: calc(var(--cw) * -.71) 0 0 calc(var(--cw) * -.5); transform-origin: 50% 160%; animation: fan .7s var(--ease) both; }
+.hero .card:nth-child(1) { --r: -24deg; animation-delay: .05s; }
+.hero .card:nth-child(2) { --r: -11deg; animation-delay: .1s; }
+.hero .card:nth-child(3) { --r: 2deg; animation-delay: .15s; }
+.hero .card:nth-child(4) { --r: 15deg; animation-delay: .2s; }
+.hero .card:nth-child(5) { --r: 28deg; animation-delay: .25s; }
+.hero .card { transform: translateX(8%) rotate(var(--r)); }
+/* Opens from a narrow fan, so even the very first frame shows five cards. */
+@keyframes fan { from { transform: translateX(8%) rotate(calc(var(--r) * .3)); } }
+.home-foot { display: flex; flex-direction: column; gap: 14px; }
+#home-note { color: color-mix(in srgb, var(--gold) 75%, #fff); font: 700 15px/1.3 var(--body); }
+#home-note:empty { display: none; }
+.home-links { display: flex; justify-content: space-between; align-items: center; }
+
+@media (max-height: 640px) {
+  .wordmark { font-size: clamp(60px, 20vw, 96px); }
+  .home-sub { font-size: 15px; margin-top: 10px; }
+  .score b { font-size: 26px; }
+}
+/* A phone held sideways: the name on the left, the cards and the buttons on the right.
+   This screen alone steps outside the table's column, so both halves have room. */
+@media (orientation: landscape) and (max-height: 540px) {
+  #home {
+    --home-w: min(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px), 680px);
+    left: 50%;
+    right: auto;
+    width: var(--home-w);
+    margin-left: calc(var(--home-w) / -2);
+    display: grid;
+    grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    column-gap: 20px;
+    padding-top: calc(16px + env(safe-area-inset-top));
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+  .mark { grid-column: 1; grid-row: 1; }
+  .wordmark { grid-column: 1; grid-row: 2; font-size: clamp(44px, min(19vh, 10.5vw), 78px); }
+  .home-sub { grid-column: 1; grid-row: 3; font-size: 14px; margin-top: 10px; }
+  .home-side { grid-column: 2; grid-row: 1 / -1; display: flex; flex-direction: column; min-height: 0; }
+  .hero { min-height: 0; margin-top: 30px; }
+  .home-foot { gap: 10px; }
+  @supports not (width: 1cqh) {
+    .hero .card { display: none; }
+  }
+}
+/* The table is laid out for an upright phone: held sideways there is no room to name trump and bury cards.
+   So the table steps aside and says so; the opening screen above still works both ways. */
+.upright { display: none; }
+@media (orientation: landscape) and (max-height: 479px) {
+  #app:not(.at-home) ~ .upright {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: calc(12px + env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
+    text-align: center;
+  }
+  .upright svg { width: 76px; height: 57px; margin-bottom: 4px; color: rgba(226, 232, 240, .92); }
+  .upright .was { stroke-dasharray: 3 5; opacity: .5; }
+  .upright h2 { font: 900 34px/1 var(--display); letter-spacing: .01em; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
+  .upright p { max-width: 34ch; color: rgba(203, 213, 225, .9); }
+}
+/* Short screens: the bid panel drops its big numeral (the button already says the amount) so the table stays in view. */
+@media (max-height: 700px) {
+  #bidpanel { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; column-gap: 6px; padding: 12px 12px 15px; }
+  .bid-info { grid-column: 1 / -1; }
+  .bid-row { display: contents; }
+  .bid-value { display: none; }
+  .step-btn { width: 44px; height: 44px; margin-top: 6px; }
+  #bid-minus { grid-column: 1; grid-row: 2; }
+  #bid-plus { grid-column: 3; grid-row: 2; }
+  .ruler-wrap { grid-column: 2; grid-row: 2; margin: 8px 0 0; }
+  .bid-actions { grid-column: 1 / -1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero .card, .stamp, .plus, .panel, .sheet, .bubble.new { animation-duration: .01s; animation-delay: 0s; }
+  .seat.turn .tag::before { animation: none; }
+}

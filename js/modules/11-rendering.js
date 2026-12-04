@@ -59,7 +59,7 @@ function renderApp() {
   const roundNumber = rounds.length + 1;
 
   const shouldShowWinProbability = state.showWinProbability && !gameOver && rounds.length > 0;
-  const historicalGames = shouldShowWinProbability ? getLocalStorage("savedGames") : null;
+  const historicalGames = shouldShowWinProbability ? getRatedGames() : null;
   const winProb = shouldShowWinProbability ? getWinProbability(state, historicalGames) : null;
 
   let lastBidDisplayHtml = "";
@@ -840,6 +840,7 @@ function renderReadOnlyGameDetails(game, originalIndex = null) {
       </div>
       ${victoryMethod || (hasWinner && margin) ? `
         <div class="gd-hero__chips">
+          ${buildBotGameChip(game)}
           ${victoryMethod ? `<span class="game-chip game-chip--method">${escapeHtmlValue(victoryMethod)}</span>` : ""}
           ${hasWinner && margin ? `<span class="game-chip">Won by ${escapeHtmlValue(String(margin))}</span>` : ""}
         </div>` : ""}

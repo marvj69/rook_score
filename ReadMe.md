@@ -19,6 +19,7 @@
     *   **View Game Details:** Review full round-by-round history, duration, and winner for saved games.
     *   **Freezer Games:** Pause an ongoing game to "freeze" it and resume later.
     *   **Resume Paper Games:** Jump into an in-progress paper score sheet by entering current scores and player names. With Experimental Features enabled, take or choose a photo of an `Us | Bid | Dem` sheet to fill the current scores from its bottom completed row.
+*   **Play vs. Bots:** A side table for when there is no one to play with: you and a computer partner against two computer opponents, from the Home screen or the menu. Finished games are saved to the Game Library with a "vs bots" badge and left out of statistics, team records, and win odds, which stay about games played in person.
 *   **Cloud Synchronization (Firebase):**
     *   Sign in with Google to securely back up your game data (active game, saved games, freezer games, settings) to the cloud.
     *   Access your data across multiple devices.
@@ -169,6 +170,7 @@ Accessible via the hamburger icon (☰) in the top-left:
 *   **Settings:** Opens the settings modal (see "Settings & Customization" below).
 *   **About:** Shows information about the app, features, and a bug report option.
 *   **Statistics:** Opens the Statistics sheet (see "Statistics" below).
+*   **Play vs. Bots:** Opens the card table (`play.html`) for a game against the computer. Its "Score keeper" link comes back here.
 *   **Sign in/out with Google:** Manages Firebase cloud synchronization.
 
 ### Key Modals
@@ -231,6 +233,8 @@ A modern web browser and Node.js 20 or newer for building and testing changes.
 Run `npm ci`, `npm run build`, and `npm test` before publishing. The build minifies the core and optional voice bundles while preserving the global handlers used by HTML and Firebase, then stamps `service-worker.js` with a cache name derived from the contents of every runtime asset (`npm run build:sw`), so any change to the shipped files automatically installs a fresh offline cache; there is no manual cache-name bump. Edit `js/modules/` and `css/app.css`, then commit the generated `js/app.bundle.js`, `js/voice-score.bundle.js`, `css/app.min.css`, inline startup styles in `index.html`, `icons/startup-*.png`, `service-worker.js`, and any updated Tailwind CSS with the source changes. App CSS minification removes only formatting and comments; the inline startup styles combine built Tailwind CSS with Home styles extracted from that same output, so colors, layout, and browser fallbacks keep one source. The iPhone launch images are generated from the manifest background by `npm run build:ios`; their relative links select a portrait or landscape image using the screen size and pixel scale. These images stay outside the service-worker precache.
 
 The files that make up the deployed site are listed once in `scripts/static-site-files.cjs`. `scripts/stage-static-site.mjs` copies exactly those files into an output directory: Vercel runs it as the build command and serves only `public/`, and the GitHub Pages workflow runs it to build the Pages artifact. Everything else in the repository (tests, source modules, training data, Firestore rules, scripts) is never published.
+
+Play vs. Bots is one self-contained page, `play.html`, built by `npm run build:play` from the sources in `play/` (rules in `engine.js`, the computer players in `ai.js`, the table in `ui.js` and `style.css`); commit it with the source changes like the other generated files. The game ends by the score keeper's own rule (500 points, won on a made bid or by setting the other team, honoring "Must win by making bid") and uses the team colors from Settings. It never writes saved games itself: a finished game is left under the device-only key `localOnly:botGameOutbox`, and the score keeper files it into `savedGames` the next time it opens, marked `mode: "bots"`, so it syncs, backs up, and deletes like any other game. Everything that learns from past games reads them through `getRatedGames()`, which leaves bot games out.
 
 The tests exercise both source modules and production bundles, including timer lifecycle, layout scheduling, lazy voice integration, download-size budgets, the service-worker cache stamp, and the Pages offline asset list. Pages rebuilds and verifies the committed assets before deployment.
 

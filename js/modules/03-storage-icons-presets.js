@@ -103,6 +103,34 @@ function getLocalStorage(key, defaultValue = null) {
   }
 }
 
+// --- Games against the bots ---
+// play.html is a card game against three computer players (sources in play/).
+// The games finished there are saved, synced, backed up and deleted like any
+// other, and carry mode "bots". They say nothing about real players, so
+// statistics, team records, name suggestions and win odds read the saved
+// games through getRatedGames(), which leaves them out.
+function isBotGame(game) {
+  return game?.mode === "bots";
+}
+
+const RATED_GAMES_CACHE = new WeakMap();
+// Hands back the same array when it holds no bot games, so nothing changes for
+// a library without them. Otherwise one filtered copy is kept per list (the
+// win-odds caches are keyed on the array) until the list grows or shrinks.
+function withoutBotGames(games) {
+  if (!Array.isArray(games) || !games.some(isBotGame)) return games;
+  let rated = RATED_GAMES_CACHE.get(games);
+  if (!rated || rated.size !== games.length) {
+    rated = { size: games.length, games: games.filter(game => !isBotGame(game)) };
+    RATED_GAMES_CACHE.set(games, rated);
+  }
+  return rated.games;
+}
+
+function getRatedGames() {
+  return withoutBotGames(getLocalStorage("savedGames", []));
+}
+
 function isFirebaseInternalStorageKey(key) {
   return typeof key === "string" && key.toLowerCase().startsWith("firebase");
 }
@@ -447,7 +475,7 @@ function rehydrateImportedGameData() {
   updateProModeUI(proModeEnabled);
   loadSettings();
   resetRenderAnimationState();
-  scheduleProbabilityPersonalizationRefresh(getLocalStorage("savedGames", []), { force: true });
+  scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
   renderApp();
 }
 

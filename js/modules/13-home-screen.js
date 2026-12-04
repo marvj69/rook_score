@@ -101,12 +101,50 @@ function syncHomeScreenWithGame() {
   renderHomeScreen();
 }
 
+// --- Play vs. Bots ---
+// play.html leaves each game finished there in a device-only list (see
+// play/record.js). They are filed here, through the app's own storage path, so
+// they sync, back up and delete like every other saved game.
+const BOT_GAMES_OUTBOX_KEY = "localOnly:botGameOutbox";
+const BOT_GAME_IN_PROGRESS_KEY = "localOnly:botGame";
+
+function fileFinishedBotGames() {
+  const waiting = getLocalStorage(BOT_GAMES_OUTBOX_KEY, []);
+  if (!Array.isArray(waiting) || !waiting.length) return;
+  const savedGames = getLocalStorage("savedGames", []);
+  const known = new Set(savedGames.map(getStoredGameKey));
+  const fresh = waiting.filter(game => {
+    const key = isBotGame(game) && Array.isArray(game.rounds) ? getStoredGameKey(game) : "";
+    if (!key || known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+  // A full device leaves them waiting rather than losing them.
+  if (fresh.length && !setLocalStorage("savedGames", [...savedGames, ...fresh])) return;
+  removeLocalStorageKey(BOT_GAMES_OUTBOX_KEY);
+}
+
+// The line beside "Play vs. Bots": a game waiting there, else the record so far.
+function describeBotGames() {
+  const waiting = getLocalStorage(BOT_GAME_IN_PROGRESS_KEY, null);
+  // The test play/ui.js applies before it offers to keep playing.
+  if (waiting?.v === 1 && Array.isArray(waiting.log) && Array.isArray(waiting.scores)
+      && waiting.phase && waiting.phase !== "idle" && waiting.phase !== "over") {
+    return `Resume ${waiting.scores[0]} to ${waiting.scores[1]}`;
+  }
+  const played = getLocalStorage("savedGames", []).filter(isBotGame);
+  return played.length
+    ? `Won ${played.filter(game => game.winner === "us").length} of ${played.length}`
+    : "Solo practice";
+}
+
+// Home's "Last game" is the last one scored at a table.
 function getLatestSavedGameEntry() {
   const savedGames = getLocalStorage("savedGames", []);
   if (!Array.isArray(savedGames) || !savedGames.length) return null;
   let latest = null;
   savedGames.forEach((game, index) => {
-    if (!game || typeof game !== "object") return;
+    if (!game || typeof game !== "object" || isBotGame(game)) return;
     const stamp = game.timestamp || null;
     const time = getLibraryTimestamp(stamp)?.getTime() ?? 0;
     if (!latest || time >= latest.time) latest = { game, index, time, stamp };
@@ -225,6 +263,8 @@ function renderHomeScreen() {
     if (frozenCount) parts.push(frozenMeta);
     gamesMeta.innerHTML = parts.length ? parts.join(" · ") : "None yet";
   }
+  const botsMeta = document.getElementById("homeBotsMeta");
+  if (botsMeta) botsMeta.textContent = describeBotGames();
 
   const authLabel = document.getElementById("homeAuthLabel");
   if (authLabel) authLabel.textContent = isHomeUserSignedIn() ? "Sign out" : "Sign in to sync";
@@ -420,6 +460,16 @@ function initializeHomeScreen() {
       homeContinueGame();
     }
   });
+
+  // The back button can restore this page exactly as it was left, and a second
+  // tab never restarts: both look again for games finished on play.html.
+  const collectBotGames = () => {
+    fileFinishedBotGames();
+    renderHomeScreen();
+  };
+  window.addEventListener("pageshow", event => { if (event.persisted) collectBotGames(); });
+  window.addEventListener("storage", event => { if (event.key === BOT_GAMES_OUTBOX_KEY && event.newValue) collectBotGames(); });
+  fileFinishedBotGames();
 
   if (hasActiveGame()) {
     closeHomeScreen();

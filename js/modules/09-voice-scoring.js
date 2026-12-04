@@ -313,7 +313,7 @@ function getVoiceScoreOpenPanels() {
 function getVoiceScoreWinProbability() {
   if (!Array.isArray(state.rounds) || !state.rounds.length || state.gameOver) return null;
   try {
-    const probability = getWinProbability(state, getLocalStorage("savedGames", []));
+    const probability = getWinProbability(state, getRatedGames());
     return { us: Math.round(probability.us), dem: Math.round(probability.dem) };
   } catch {
     return null;

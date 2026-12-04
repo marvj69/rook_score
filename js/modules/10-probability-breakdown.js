@@ -156,8 +156,7 @@ function buildNameRecencyMaps(teamsObj = null) {
     addTeam(demPlayers, timestampMs);
   };
 
-  const savedGames = getLocalStorage("savedGames", []);
-  if (Array.isArray(savedGames)) savedGames.forEach(addGame);
+  getRatedGames().forEach(addGame);
   const freezerGames = getLocalStorage("freezerGames", []);
   if (Array.isArray(freezerGames)) freezerGames.forEach(addGame);
 

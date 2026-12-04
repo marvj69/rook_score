@@ -1,0 +1,385 @@
+// Play vs. Bots: the card game on play.html, and how the score keeper files,
+// shows and counts the games finished there.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { existsSync, readFileSync, readdirSync } = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const { setupDomStubs } = require('./helpers/dom-stubs.cjs');
+
+setupDomStubs();
+
+const {
+  setLocalStorage,
+  getLocalStorage,
+  isRookAppStorageKey,
+  getGameTeamDisplay,
+  buildTeamKey,
+  buildSavedGameCard,
+  renderReadOnlyGameDetails,
+  buildStatsModel,
+  statsNormalizeGames,
+  getStatisticsRoster,
+  computeGameOutcomeFromRounds,
+} = require('../js/app.js');
+// App functions and constants that tests reach without the app exporting them to production.
+const inApp = expression => vm.runInThisContext(expression);
+
+const E = require('../play/engine.js');
+const AI = require('../play/ai.js');
+const R = require('../play/record.js');
+const { NOW, DAY, quickWin } = require('./helpers/stats-fixtures.cjs');
+
+const root = path.join(__dirname, '..');
+const read = file => readFileSync(path.join(root, file), 'utf8');
+const BOT_NAMES = ['juno', 'milo', 'remy', 'you'];
+
+function playHand(G, rng) {
+  E.startHand(G, rng);
+  G.phase = 'bid';
+  const estimates = {};
+  while (G.phase === 'bid') {
+    const seat = G.bidTurn;
+    if (!estimates[seat]) estimates[seat] = AI.runJob(AI.estimateJob(G.hands[seat], seat, { min: 12, max: 12, rng, z: 0.4 }));
+    E.applyBid(G, seat, AI.chooseBid(G, seat, estimates[seat], rng));
+  }
+  E.takeNest(G);
+  const choice = AI.runJob(AI.nestJob(G, G.bidder, { min: 8, max: 8, rng }));
+  E.applyNest(G, choice.trump, choice.discards);
+  while (G.phase === 'play') {
+    if (G.trick.length === 4) E.resolveTrick(G);
+    else E.applyPlay(G, G.turn, AI.runJob(AI.playJob(G, G.turn, { min: 0, max: 0, rng })));
+  }
+}
+
+// A whole game with the computer in all four seats, the way the page plays one.
+function playGame(seed, { mustWinByBid = false } = {}) {
+  const rng = AI.mulberry32(seed);
+  const G = E.newGame({ target: 500 });
+  G.id = R.newId(NOW, seed / 1e6);
+  G.ms = 0;
+  for (let hands = 0; G.phase !== 'over'; hands++) {
+    assert.ok(hands < 200, `game ${seed} ends`);
+    playHand(G, rng);
+    G.ms += 95000;
+    G.mustWinByBid = mustWinByBid;
+    E.scoreHand(G);
+  }
+  return G;
+}
+
+const botRecord = (seed = 7919, options = {}, endedAt = NOW) => R.toSavedGame(playGame(seed, options), endedAt);
+const resetStorage = () => {
+  for (const key of ['savedGames', 'freezerGames', 'teams', 'rookMustWinByBid', R.OUTBOX_KEY, 'localOnly:botGame']) localStorage.removeItem(key);
+};
+
+test('a game against the bots ends exactly where the score keeper would end the same scores', () => {
+  for (const mustWinByBid of [false, true]) {
+    setLocalStorage('rookMustWinByBid', mustWinByBid);
+    for (let seed = 1; seed <= 6; seed++) {
+      const record = botRecord(seed * 104729 + (mustWinByBid ? 1 : 0), { mustWinByBid });
+      record.rounds.forEach((_, index) => {
+        const outcome = computeGameOutcomeFromRounds(record.rounds.slice(0, index + 1));
+        const last = index === record.rounds.length - 1;
+        assert.equal(outcome.gameOver, last, `seed ${seed}: hand ${index + 1} of ${record.rounds.length}`);
+        if (last) {
+          assert.equal(outcome.winner, record.winner);
+          assert.equal(outcome.victoryMethod, record.victoryMethod);
+        }
+      });
+    }
+  }
+
+  // Every way a single hand can stand, scored by both sets of rules.
+  const totals = [-200, 0, 495, 500, 505, 900, 1500];
+  for (const mustWinByBid of [false, true]) {
+    setLocalStorage('rookMustWinByBid', mustWinByBid);
+    for (const bidder of [0, 1, 2, 3]) for (const made of [true, false]) for (const us of totals) for (const dem of totals) {
+      const side = bidder % 2 === 0 ? 'us' : 'dem';
+      const round = {
+        biddingTeam: side, bidAmount: 100,
+        usPoints: side === 'us' ? (made ? 120 : -100) : 60,
+        demPoints: side === 'dem' ? (made ? 120 : -100) : 60,
+        runningTotals: { us, dem },
+      };
+      const keeper = computeGameOutcomeFromRounds([round]);
+      const here = E.gameOutcome({ target: 500, mustWinByBid }, { bidder, made, totals: [us, dem] });
+      const label = `${side} bid, ${made ? 'made' : 'set'}, ${us} to ${dem}, must win by bid ${mustWinByBid}`;
+      assert.equal(Boolean(here), keeper.gameOver, label);
+      if (here) {
+        assert.equal(['us', 'dem'][here.winner], keeper.winner, label);
+        assert.equal(R.METHODS[here.how], keeper.victoryMethod, label);
+      }
+    }
+  }
+  resetStorage();
+
+  // A team at 500 that only defends has not won; the bidder that goes out wins even from behind.
+  assert.equal(E.gameOutcome({ target: 500 }, { bidder: 1, made: true, totals: [560, 300] }), null);
+  assert.deepEqual(E.gameOutcome({ target: 500 }, { bidder: 0, made: true, totals: [505, 620] }), { winner: 0, how: 'bid' });
+  assert.deepEqual(E.gameOutcome({ target: 500 }, { bidder: 0, made: false, totals: [300, 520] }), { winner: 1, how: 'set' });
+  assert.equal(E.gameOutcome({ target: 500, mustWinByBid: true }, { bidder: 0, made: false, totals: [300, 520] }), null);
+  for (const method of Object.values(R.METHODS)) assert.ok(read('js/modules/11-rendering.js').includes(`"${method}"`), `${method} is the keeper's wording`);
+});
+
+test('a finished bot game is written in the form the score keeper saves', () => {
+  resetStorage();
+  const game = playGame(31337);
+  const record = R.toSavedGame(game, NOW);
+
+  assert.deepEqual(Object.keys(record).sort(), [
+    'dealers', 'demPlayers', 'demTeamKey', 'demTeamName', 'durationMs', 'finalScore', 'id', 'misdealCount', 'misdealDealers',
+    'mode', 'playerStats', 'rounds', 'startingTotals', 'timerSkippedMs', 'timestamp', 'usPlayers', 'usTeamKey', 'usTeamName',
+    'victoryMethod', 'winner',
+  ]);
+  assert.equal(record.mode, 'bots');
+  assert.match(record.id, /^bots-[0-9a-z]+-[0-9a-z]+$/);
+  assert.equal(record.timestamp, new Date(NOW).toISOString());
+  assert.equal(record.durationMs, game.ms);
+  assert.deepEqual([record.usTeamName, record.demTeamName], ['Juno & You', 'Milo & Remy']);
+  for (const side of ['us', 'dem']) {
+    assert.equal(getGameTeamDisplay(record, side), record[`${side}TeamName`]);
+    assert.equal(buildTeamKey(record[`${side}Players`]), record[`${side}TeamKey`]);
+  }
+
+  // Rounds add up the way hands scored at a table do.
+  let totals = { us: 0, dem: 0 };
+  record.rounds.forEach((round, index) => {
+    assert.equal(round.roundIndex, index);
+    assert.equal(inApp('validateBid')(String(round.bidAmount)), '', `bid ${round.bidAmount}`);
+    const bidder = round.biddingTeam;
+    const other = bidder === 'us' ? 'dem' : 'us';
+    const took = 180 - round[`${other}Points`];
+    assert.equal(inApp('validatePoints')(String(took)), '', `points ${took}`);
+    assert.equal(round[`${bidder}Points`], took >= round.bidAmount ? took : -round.bidAmount);
+    totals = { us: totals.us + round.usPoints, dem: totals.dem + round.demPoints };
+    assert.deepEqual(round.runningTotals, totals);
+  });
+  assert.deepEqual(record.finalScore, totals);
+  assert.deepEqual(record.playerStats[record.usTeamName], { totalPoints: totals.us, wins: record.winner === 'us' ? 1 : 0 });
+
+  // The keeper's own clean-up of saved games has nothing to correct.
+  setLocalStorage('savedGames', [record]);
+  inApp('migrateSavedGamesTeamData')();
+  assert.deepEqual(getLocalStorage('savedGames'), [JSON.parse(JSON.stringify(record))]);
+  resetStorage();
+});
+
+test('the page leaves finished games where the score keeper collects them, once each', () => {
+  resetStorage();
+  const first = botRecord(11);
+  const second = botRecord(12, {}, NOW + 1000);
+  assert.equal(inApp('BOT_GAMES_OUTBOX_KEY'), R.OUTBOX_KEY);
+  assert.equal(isRookAppStorageKey(R.OUTBOX_KEY), true);
+
+  assert.equal(R.file(localStorage, first), true);
+  assert.equal(R.file(localStorage, first), true, 'filing the same game again is harmless');
+  assert.equal(R.file(localStorage, second), true);
+  assert.deepEqual(JSON.parse(localStorage.getItem(R.OUTBOX_KEY)).map(game => game.id), [first.id, second.id]);
+
+  // A damaged list is replaced rather than lost to; a device that refuses the write says so.
+  localStorage.setItem(R.OUTBOX_KEY, '{not json');
+  assert.equal(R.file(localStorage, first), true);
+  assert.deepEqual(JSON.parse(localStorage.getItem(R.OUTBOX_KEY)).map(game => game.id), [first.id]);
+  assert.equal(R.file({ getItem: () => null, setItem: () => { throw new Error('QuotaExceededError'); } }, first), false);
+  resetStorage();
+});
+
+test('the score keeper files waiting bot games with its saved games and keeps them out of nothing else', () => {
+  resetStorage();
+  const tableGame = quickWin('us', NOW - 2 * DAY);
+  const first = botRecord(21);
+  const second = botRecord(22, {}, NOW + 1000);
+  setLocalStorage('savedGames', [tableGame]);
+  localStorage.setItem(R.OUTBOX_KEY, JSON.stringify([
+    first,
+    first,
+    second,
+    { ...quickWin('dem', NOW), id: 'not-a-bot-game' },
+    { mode: 'bots', id: 'no-rounds' },
+    { mode: 'bots', rounds: [] },
+    null,
+  ]));
+
+  inApp('fileFinishedBotGames')();
+  assert.deepEqual(getLocalStorage('savedGames').map(game => game.id), [undefined, first.id, second.id]);
+  assert.equal(localStorage.getItem(R.OUTBOX_KEY), null, 'the waiting list is emptied');
+
+  // A game that is already saved is never filed twice.
+  localStorage.setItem(R.OUTBOX_KEY, JSON.stringify([second]));
+  inApp('fileFinishedBotGames')();
+  assert.equal(getLocalStorage('savedGames').length, 3);
+  assert.equal(localStorage.getItem(R.OUTBOX_KEY), null);
+
+  // A full device keeps the game waiting instead of dropping it.
+  const third = botRecord(23, {}, NOW + 2000);
+  localStorage.setItem(R.OUTBOX_KEY, JSON.stringify([third]));
+  const realSetItem = localStorage.setItem;
+  const originalError = console.error;
+  localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+  console.error = () => {};
+  try {
+    inApp('fileFinishedBotGames')();
+  } finally {
+    localStorage.setItem = realSetItem;
+    console.error = originalError;
+  }
+  assert.equal(JSON.parse(localStorage.getItem(R.OUTBOX_KEY))[0].id, third.id);
+  assert.equal(getLocalStorage('savedGames').length, 3);
+  inApp('fileFinishedBotGames')();
+  assert.equal(getLocalStorage('savedGames').length, 4);
+  resetStorage();
+});
+
+test('bot games show in the library with a badge and can be found by it', () => {
+  const record = botRecord(41);
+  const tableGame = quickWin('us', NOW - DAY);
+
+  const card = buildSavedGameCard(record, 3);
+  assert.match(card, /<span class="game-chip game-chip--bots">vs bots<\/span>/);
+  assert.match(card, /Juno &amp; You/);
+  assert.match(card, /viewSavedGame\(3\)/);
+  assert.match(card, new RegExp(record.victoryMethod));
+  assert.doesNotMatch(buildSavedGameCard(tableGame, 0), /game-chip--bots/);
+
+  const details = renderReadOnlyGameDetails(record, 3);
+  assert.match(details, /game-chip--bots/);
+  assert.match(details, new RegExp(`R${record.rounds.length}<`));
+  assert.doesNotMatch(renderReadOnlyGameDetails(tableGame, 0), /game-chip--bots/);
+
+  assert.match(inApp('getLibrarySearchText')(record), /vs bots/);
+  assert.doesNotMatch(inApp('getLibrarySearchText')(tableGame), /bots/);
+  assert.match(read('css/app.css'), /\.game-chip--bots \{/);
+});
+
+test('statistics, team records, name suggestions and win odds count games at a table only', () => {
+  resetStorage();
+  const tableGame = quickWin('us', NOW - 3 * DAY);
+  const laterTableGame = quickWin('dem', NOW - 2 * DAY);
+  const botGame = botRecord(51, {}, NOW - DAY);
+  const newestBotGame = botRecord(52, {}, NOW);
+  const library = [botGame, tableGame, newestBotGame, laterTableGame];
+
+  // Statistics: the two table games count, and each keeps its place in the saved list.
+  const stats = buildStatsModel(library, { now: NOW });
+  assert.equal(stats.totals.games, 2);
+  assert.deepEqual(statsNormalizeGames(library).map(record => record.index), [1, 3]);
+  assert.deepEqual(buildStatsModel([tableGame, laterTableGame], { now: NOW }).totals, stats.totals);
+  for (const name of BOT_NAMES) assert.equal(stats.players.byKey.has(name), false, `${name} is not a rated player`);
+
+  setLocalStorage('savedGames', library);
+  const rated = inApp('getRatedGames')();
+  assert.deepEqual(rated, [tableGame, laterTableGame]);
+  assert.equal(inApp('getRatedGames')(), rated, 'one filtered list per saved list, so the odds caches keyed on it hold');
+
+  const roster = getStatisticsRoster();
+  assert.deepEqual(roster.playersData.map(player => player.name).sort(), ['Ann', 'Bob', 'Cy', 'Di']);
+  assert.equal(roster.teamsData.some(team => team.key === 'juno||you'), false);
+
+  const suggestions = inApp('getOrderedPlayerSuggestions')().map(name => name.toLowerCase());
+  for (const name of BOT_NAMES) assert.equal(suggestions.includes(name), false, `${name} is not suggested as a player`);
+  assert.ok(suggestions.includes('ann'));
+
+  inApp('recalcTeamsStats')();
+  const teams = getLocalStorage('teams');
+  assert.equal('juno||you' in teams, false);
+  assert.equal('milo||remy' in teams, false);
+  assert.equal(teams['ann||bob'].wins + teams['ann||bob'].losses, 2);
+
+  // Home's "Last game" stays the last one scored at a table, even with a newer bot game.
+  assert.equal(inApp('getLatestSavedGameEntry')().game, laterTableGame);
+
+  // The list follows the saved games as they change.
+  const saved = getLocalStorage('savedGames');
+  saved.push(quickWin('us', NOW + DAY));
+  setLocalStorage('savedGames', saved);
+  assert.equal(inApp('getRatedGames')().length, 3);
+  resetStorage();
+
+  // A library with no bot games is handed back untouched.
+  const plain = [tableGame, laterTableGame];
+  assert.equal(inApp('withoutBotGames')(plain), plain);
+  assert.equal(inApp('isBotGame')(tableGame), false);
+  assert.equal(inApp('isBotGame')(null), false);
+});
+
+test("Home's Play vs. Bots tile tells the story so far", () => {
+  resetStorage();
+  const describe = inApp('describeBotGames');
+  assert.equal(describe(), 'Solo practice');
+
+  const won = { ...botRecord(61), winner: 'us' };
+  const lost = { ...botRecord(62, {}, NOW + 1000), winner: 'dem' };
+  setLocalStorage('savedGames', [quickWin('us', NOW - DAY), won, lost, { ...won, id: 'bots-again' }]);
+  assert.equal(describe(), 'Won 2 of 3');
+
+  // A game the page would offer to keep playing, and only that.
+  const waiting = E.newGame({ target: 500 });
+  waiting.scores = [120, 85];
+  const leave = game => localStorage.setItem(inApp('BOT_GAME_IN_PROGRESS_KEY'), JSON.stringify(game));
+  leave(waiting);
+  assert.equal(describe(), 'Won 2 of 3', 'a table nobody has dealt at is not a game in progress');
+  leave({ ...waiting, phase: 'play' });
+  assert.equal(describe(), 'Resume 120 to 85');
+  leave({ ...waiting, phase: 'over' });
+  assert.equal(describe(), 'Won 2 of 3');
+  leave({ scores: [120, 85] });
+  assert.equal(describe(), 'Won 2 of 3');
+  assert.match(read('play/ui.js'), /saved\.v === 1 && Array\.isArray\(saved\.log\) && Array\.isArray\(saved\.scores\)/);
+  resetStorage();
+
+  const home = read('index.html');
+  assert.match(home, /<a class="home-tile home-tile--bots" href="play\.html">[\s\S]*?Play vs\. Bots[\s\S]*?id="homeBotsMeta"/);
+  assert.match(home, /<li><a href="play\.html">Play vs\. Bots<\/a><\/li>/);
+  // The tile is styled before the full stylesheet arrives, like the rest of Home.
+  assert.match(home.match(/<style id="rook-startup-styles">([\s\S]*?)<\/style>/)[1], /\.home-tile--bots\{/);
+});
+
+test('the page shares only its own keys and the three settings it reads with the score keeper', () => {
+  const sources = readdirSync(path.join(root, 'play')).filter(file => file.endsWith('.js')).map(file => read(`play/${file}`)).join('\n');
+  const keys = new Set([...sources.matchAll(/'((?:localOnly:|custom|rook)[A-Za-z:]+)'/g)].map(match => match[1]));
+  assert.deepEqual([...keys].sort(), [
+    'customDemColor', 'customUsColor', 'localOnly:botGame', 'localOnly:botGameOutbox', 'localOnly:botGamePrefs', 'rookMustWinByBid',
+  ]);
+  for (const key of keys) assert.equal(isRookAppStorageKey(key), true, key);
+  assert.match(sources, new RegExp(`KEY_GAME = '${inApp('BOT_GAME_IN_PROGRESS_KEY')}'`));
+  // Only the keeper writes its settings and saved games.
+  assert.doesNotMatch(sources, /setItem\(\s*(?:KEYS|'custom|'rook|'savedGames)/);
+  assert.doesNotMatch(sources, /savedGames/);
+});
+
+test('play.html is built from its sources, stands alone, and ships with the release', async () => {
+  const { buildPlayPage } = await import('../scripts/build-play-page.mjs');
+  const page = read('play.html');
+  assert.equal(page, await buildPlayPage(), 'play.html is stale: run npm run build');
+
+  // One file: no script or stylesheet of the app's is needed, so it cannot mix releases.
+  assert.doesNotMatch(page, /<script[^>]+src=/);
+  const sheets = [...page.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)].map(match => match[0]);
+  assert.equal(sheets.length, 1);
+  assert.match(sheets[0], /href="https:\/\/fonts\.googleapis\.com\/[^"]+" media="print" onload=/, 'the web faces never hold the page up');
+  assert.match(page, /<a class="home-back" href="\.\/">/);
+  assert.match(page, /<link rel="manifest" href="manifest\.json">/);
+  assert.ok(Buffer.byteLength(page) < 110000, `play.html is ${Buffer.byteLength(page)} bytes`);
+
+  // The table is laid out for an upright phone. Held sideways it steps aside and says so; the opening screen stays.
+  assert.match(page, /<\/div>\s*<section id="upright" class="upright"[^>]*>[\s\S]*?<a class="link" href="\.\/">Back to the score keeper<\/a>\s*<\/section>/);
+  const style = read('play/style.css');
+  assert.match(style, /\n\.upright \{ display: none; \}\n@media \(orientation: landscape\) and \(max-height: 479px\) \{\n  #app:not\(\.at-home\) ~ \.upright \{/);
+  assert.match(style, /@media \(orientation: landscape\) and \(max-height: 540px\) \{\n  #home \{/);
+
+  for (const file of ['play.html', ...readdirSync(path.join(root, 'play')).map(name => `play/${name}`)]) {
+    assert.doesNotMatch(read(file), /hover/i, `${file} should not contain hover behavior`);
+    assert.doesNotMatch(read(file), /\stitle\s*=\s*["']/i, `${file} should not contain title tooltips`);
+  }
+
+  const worker = read('service-worker.js');
+  assert.match(worker.match(/const urlsToCache = \[([\s\S]*?)\];/)[1], /"\.\/play\.html"/);
+  assert.match(worker, /else if \(isPlayPageUrl\(requestUrl\)\) event\.respondWith\(playPageResponse\(event\)\);/);
+  assert.match(worker, /const cachedPage = await matchAppCache\(PLAY_URL\);/);
+  assert.equal(require('../scripts/static-site-files.cjs').includes('play.html'), true);
+  assert.equal(existsSync(path.join(root, 'play.html')), true);
+  assert.match(read('.github/workflows/pages.yml'), /git diff --exit-code -- [^\n]*\bplay\.html\b/);
+  assert.match(read('package.json'), /"build": "[^"]*build:play && npm run build:sw"/);
+});

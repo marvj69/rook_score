@@ -17,8 +17,7 @@ function generateProbabilityBreakdown() {
     return "";
   }
 
-  const storedGames = getLocalStorage("savedGames");
-  const games = Array.isArray(storedGames) ? storedGames : [];
+  const games = getRatedGames();
   const context = getProbabilityContext(games);
   const lastRound = state.rounds[state.rounds.length - 1];
   const scores = sanitizeTotals(lastRound?.runningTotals);
