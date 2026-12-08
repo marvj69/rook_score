@@ -132,6 +132,11 @@ function normalizeVictoryMethod(value) {
   return VALID_VICTORY_METHODS.get(normalized) || "unknown";
 }
 
+// Mirrors isBotGame in js/modules/03-storage-icons-presets.js.
+function isBotGame(game) {
+  return game?.mode === "bots";
+}
+
 function normalizeGameCore(game) {
   const reasons = [];
   const transformations = {
@@ -400,13 +405,24 @@ export function normalizeTrainingSnapshot(sourceDocuments, options = {}) {
   const projectId = String(options.projectId || "unknown");
   const generatedAt = options.generatedAt || new Date().toISOString();
   const rawCopies = [];
+  const sourceKeys = new Set();
+  let botGameCopiesExcluded = 0;
+  let substitutionGameCopiesExcluded = 0;
   for (const sourceDocument of Array.isArray(sourceDocuments) ? sourceDocuments : []) {
     const sourceKey = String(sourceDocument?.sourceKey || "unknown");
     const games = Array.isArray(sourceDocument?.games) ? sourceDocument.games : [];
-    games.forEach(game => rawCopies.push({ sourceKey, game }));
+    games.forEach(game => {
+      sourceKeys.add(sourceKey);
+      // A game with a computer player in any seat (play.html) says nothing
+      // about how people bid and play. The app keeps these out of its own
+      // statistics and win odds by the same test (isBotGame).
+      if (isBotGame(game)) botGameCopiesExcluded += 1;
+      else if (game?.mode === "substitutions") substitutionGameCopiesExcluded += 1;
+      else rawCopies.push({ sourceKey, game });
+    });
   }
   const libraryRegistry = new Map(
-    [...new Set(rawCopies.map(copy => copy.sourceKey))]
+    [...sourceKeys]
       .sort()
       .map((sourceKey, index) => [
         sourceKey,
@@ -538,7 +554,9 @@ export function normalizeTrainingSnapshot(sourceDocuments, options = {}) {
     schemaVersion: NORMALIZED_TRAINING_SCHEMA_VERSION,
     generatedAt,
     projectId,
-    rawStoredGameCopies: rawCopies.length,
+    rawStoredGameCopies: rawCopies.length + botGameCopiesExcluded + substitutionGameCopiesExcluded,
+    botGameCopiesExcluded,
+    substitutionGameCopiesExcluded,
     normalizedLogicalGames: games.length,
     quarantinedLogicalGames: quarantineByFingerprint.size,
     duplicateCopiesRemoved,
@@ -616,4 +634,5 @@ export const __test = {
   extractPlayers,
   normalizeGameCore,
   buildCoreFingerprint,
+  isBotGame,
 };

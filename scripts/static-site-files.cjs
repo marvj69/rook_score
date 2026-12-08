@@ -5,6 +5,8 @@
 // source modules, and training data are never published.
 module.exports = [
   "index.html",
+  // Play vs. Bots: one self-contained page built from play/ (scripts/build-play-page.mjs).
+  "play.html",
   "manifest.json",
   "service-worker.js",
   "css/app.min.css",

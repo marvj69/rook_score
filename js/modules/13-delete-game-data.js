@@ -267,7 +267,7 @@ function restoreDeletedGameData({ now = Date.now() } = {}) {
   refreshGameDataCaches();
   if (restoreActiveGame) loadCurrentGameState();
   if (writes.some(([key]) => key === "savedGames" || key === "teams")) recalcTeamsStats();
-  scheduleProbabilityPersonalizationRefresh(getLocalStorage("savedGames", []), { force: true });
+  scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
   const restored = summarizeGameDataEntries(recovered);
   restored.activeGame = restoreActiveGame;
   return { restored, activeGameLeftBehind };

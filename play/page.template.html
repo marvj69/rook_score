@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<!-- Built from play/ by scripts/build-play-page.mjs (npm run build). Edit the sources, not this page. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Play Rook</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#161b3d">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="icons/icon-192x192.png">
+<link rel="apple-touch-icon" href="icons/icon-192x192.png">
+<style>
+/*__CSS__*/
+</style>
+<script>
+/*__HEAD_JS__*/
+</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap" media="print" onload="this.media='all';facesReady()" onerror="facesReady()">
+</head>
+<body>
+<div id="app" class="at-home">
+  <header id="hud">
+    <button id="btn-menu" class="icon-btn" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="score we"><span class="lbl">We</span><b id="sc-we">0</b></div>
+    <div id="contract" class="contract plain">Hand <b>1</b></div>
+    <div class="score they"><span class="lbl">They</span><b id="sc-they">0</b></div>
+    <button id="btn-last" class="icon-btn" aria-label="Show the last trick" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><rect x="4" y="7" width="10" height="13" rx="2"/><path d="M9 4h9a2 2 0 0 1 2 2v11"/></svg></button>
+    <div id="meter" class="meter off" role="img" aria-label="Points taken this hand">
+      <span id="m-we" class="m-num">0</span>
+      <div class="m-track"><i id="m-fill-we"></i><i id="m-fill-they"></i><span id="m-tick"></span></div>
+      <span id="m-they" class="m-num they">0</span>
+    </div>
+  </header>
+
+  <main id="stage">
+    <svg id="oval" aria-hidden="true"><ellipse class="felt" cx="0" cy="0" rx="10" ry="10"/><ellipse class="casing" cx="0" cy="0" rx="10" ry="10"/><ellipse class="ring" cx="0" cy="0" rx="10" ry="10"/></svg>
+
+    <section id="nestui" class="shut" aria-label="Trump and the middle">
+      <h2 class="nest-title" id="nest-title">You won the bid</h2>
+      <div class="step"><span class="n">1</span><span>Name trump</span></div>
+      <div class="trumps" role="radiogroup" aria-label="Trump color">
+        <button class="trump-opt s-red" role="radio" aria-checked="false" data-suit="0"><b>Red</b><small>0 cards</small></button>
+        <button class="trump-opt s-black" role="radio" aria-checked="false" data-suit="3"><b>Black</b><small>0 cards</small></button>
+        <button class="trump-opt s-yellow" role="radio" aria-checked="false" data-suit="1"><b>Yellow</b><small>0 cards</small></button>
+        <button class="trump-opt s-green" role="radio" aria-checked="false" data-suit="2"><b>Green</b><small>0 cards</small></button>
+      </div>
+      <div class="step"><span class="n">2</span><span>Bury five cards<br><small id="bury-note">Tap five cards without points.</small></span></div>
+      <div class="tray" id="tray" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="nest-hand" id="nest-hand"></div>
+      <div class="nest-foot"><button id="btn-bury" class="btn primary wide" disabled>Name trump and bury 5</button></div>
+    </section>
+
+    <div id="seats"></div>
+    <div id="nest-label" hidden>The middle</div>
+    <div id="cards"></div>
+    <div id="hint" role="status" aria-live="polite"></div>
+    <div id="net" class="net" role="status" hidden>Reconnecting</div>
+    <div id="pop"></div>
+
+    <section id="bidpanel" class="shut" aria-label="Your bid">
+      <p class="bid-info" id="bid-info"></p>
+      <div class="bid-row">
+        <button id="bid-minus" class="step-btn" aria-label="Bid 5 less">&minus;</button>
+        <output id="bid-value" class="bid-value">5</output>
+        <button id="bid-plus" class="step-btn" aria-label="Bid 5 more">+</button>
+      </div>
+      <div class="ruler-wrap"><div class="ruler" id="bid-ruler" tabindex="0" aria-label="Slide to choose a bid"></div></div>
+      <div class="bid-actions">
+        <button id="bid-pass" class="btn">Pass</button>
+        <button id="bid-go" class="btn primary">Bid 5</button>
+      </div>
+    </section>
+    <span class="probe"></span>
+  </main>
+
+  <section id="home" aria-label="Play Rook">
+    <a class="home-back" href="./"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>Score keeper</a>
+    <div class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="hero" id="hero" aria-hidden="true"></div>
+    <div class="home-foot">
+      <p id="home-note"></p>
+      <button id="btn-start" class="btn primary wide">Play against bots</button>
+      <button id="btn-friends" class="btn wide">Play with friends</button>
+      <div class="home-links"><button id="btn-rules" class="link">How to play</button><button id="btn-fresh" class="link" hidden>New solo game</button></div>
+    </div>
+  </section>
+</div>
+<section id="upright" class="upright" aria-labelledby="upright-title">
+  <svg viewBox="0 0 64 48" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="was" x="3" y="27" width="31" height="17" rx="3.5"/><path d="M12 21a17 17 0 0 1 21-12"/><path d="m29 4 5 5-6 4"/><rect x="43" y="5" width="18" height="38" rx="4"/><path d="M50 37h4"/></svg>
+  <h2 id="upright-title">Turn your phone upright</h2>
+  <a class="link" href="./">Back to the score keeper</a>
+</section>
+<script>
+/*__JS__*/
+</script>
+</body>
+</html>
