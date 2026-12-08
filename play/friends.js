@@ -360,6 +360,7 @@
     kept,
     leave: leaveSheet,
     manage() { showSeats(false); },
+    stuck: drawSeats,
     menu() {
       const v = link && link.view;
       if (v && !v.host) return { title: 'Seats', note: 'Table ' + link.id };
@@ -412,8 +413,10 @@
     const row = i => {
       const s = v.seats[i];
       const note = s.open ? (net ? 'Waiting for a player' : 'Empty') : s.kind === 'bot' ? 'Bot' : s.mine ? (held > 1 ? 'On this phone' : 'You') : s.host ? (s === hostSeat ? 'Host' : 'On ' + esc(hostName) + '’s phone') : 'On another phone';
-      const act = v.host ? 'seat' : s.open ? 'sit' : s.mine && lobby ? 'name' : '';
-      const tag = act === 'sit' ? '<span class="pill act">Sit here</span>' : act === 'seat' ? '<span class="pill">Change</span>' : act === 'name' ? '<span class="pill">Rename</span>' : '';
+      // Not the host's phone, but the game has waited on this seat so long that anyone at the table may give it to a bot.
+      const stuck = !v.host && i === P.stuck();
+      const act = v.host || stuck ? 'seat' : s.open ? 'sit' : s.mine && lobby ? 'name' : '';
+      const tag = stuck ? '<span class="pill act">Add a bot</span>' : act === 'sit' ? '<span class="pill act">Sit here</span>' : act === 'seat' ? '<span class="pill">Change</span>' : act === 'name' ? '<span class="pill">Rename</span>' : '';
       const inner = '<span class="who">' + (s.open ? 'Open seat' : esc(s.name)) + '<small>' + note + '</small></span>' + tag;
       return act ? '<button class="row place' + (s.open ? ' empty' : '') + '" data-act="' + act + '" data-seat="' + i + '">' + inner + '</button>'
         : '<div class="row place' + (s.open ? ' empty' : '') + '">' + inner + '</div>';
@@ -581,7 +584,7 @@
       first && typeof known === 'string' ? known : '', name => link.join(i, name).then(() => { if (first) store.set(KEY_NAME, name); }));
   }
 
-  // The host changes who sits in a seat.
+  // The host changes who sits in a seat. Anyone else may only give a stuck seat to a bot.
   function seatSheet(i) {
     const v = link.view;
     const s = v.seats[i];
@@ -593,9 +596,11 @@
     const lede = notes.join(' ');
     let buttons = '';
     if (s.kind !== 'bot') buttons += '<button class="btn wide" data-to="bot">Add a bot</button>';
-    if (net && !s.open) buttons += '<button class="btn wide" data-to="open">Open seat for a friend</button>';
-    if (!s.mine) buttons += '<button class="btn wide" data-to="here">Add a player on this phone</button>';
-    else if (!playing) buttons += '<button class="btn wide" data-to="name">Change name</button>';
+    if (v.host) {
+      if (net && !s.open) buttons += '<button class="btn wide" data-to="open">Open seat for a friend</button>';
+      if (!s.mine) buttons += '<button class="btn wide" data-to="here">Add a player on this phone</button>';
+      else if (!playing) buttons += '<button class="btn wide" data-to="name">Change name</button>';
+    }
     const sh = P.openSheet(P.headHtml(s.open ? 'Open seat' : esc(s.name)) + (lede ? '<p class="lede">' + esc(lede) + '</p>' : '') +
       '<p class="err" id="st-err" role="alert"></p><div class="actions">' + buttons + '</div>', { center: true });
     sh.el.addEventListener('click', e => {

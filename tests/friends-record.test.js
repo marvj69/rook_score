@@ -652,6 +652,37 @@ test('a game is filed once, however many times and from however many places it a
   resetStorage();
 });
 
+test('a game finished in another tab while the list is being filed waits for the next pass', async () => {
+  resetStorage();
+  await idle();
+  const names = ['Pat', 'Quinn', 'Rae', 'Sol'];
+  const first = friendsRecord(SEEDS.us, { names });
+  const second = friendsRecord(SEEDS.dem, { names, gameNo: 2, endedAt: NOW + 1000 });
+  assert.equal(R.fileFriends(localStorage, first), true);
+  // The play page writes the second game just after the keeper saved the first, before it clears the list.
+  const setItem = localStorage.setItem;
+  let pending = true;
+  localStorage.setItem = function (key, value) {
+    setItem.call(this, key, value);
+    if (key === 'savedGames' && pending) {
+      pending = false;
+      R.fileFriends(localStorage, second);
+    }
+  };
+  try {
+    inApp('fileFinishedFriendGames')();
+  } finally {
+    localStorage.setItem = setItem;
+  }
+  assert.deepEqual(getLocalStorage('savedGames').map(game => game.id), [first.id]);
+  assert.deepEqual(outbox().map(game => game.id), [first.id, second.id], 'the list is left as the other tab wrote it');
+  inApp('fileFinishedFriendGames')();
+  assert.deepEqual(getLocalStorage('savedGames').map(game => game.id), [first.id, second.id]);
+  assert.equal(localStorage.getItem(R.FRIENDS_OUTBOX_KEY), null);
+  await idle();
+  resetStorage();
+});
+
 test('a full device keeps the game waiting instead of dropping it', async () => {
   resetStorage();
   await idle();

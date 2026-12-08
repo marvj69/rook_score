@@ -459,17 +459,18 @@ h1, h2, h3, p { margin: 0; }
 .card.locked .face { filter: brightness(.58) saturate(.6); }
 .card.shake .card-in { animation: shake .3s; }
 @keyframes shake { 25% { transform: translateX(-5%); } 75% { transform: translateX(5%); } }
-/* A card that came out of the nest. The tag sits low on the left, the part of a card that still shows in an overlapped row. */
+/* A card that came out of the nest. The tag sits on the left, the part of a card that still shows in an overlapped row,
+   in the gap between the corner index and the big number, so it covers neither. */
 .card.fresh .face::after {
-  content: "nest";
+  content: "middle";
   position: absolute;
-  left: calc(var(--u) * .8);
-  top: calc(var(--u) * 5.75);
-  padding: calc(var(--u) * .26) calc(var(--u) * .55) calc(var(--u) * .36);
+  left: calc(var(--u) * .5);
+  top: calc(var(--u) * 4.75);
+  padding: calc(var(--u) * .22) calc(var(--u) * .4) calc(var(--u) * .28);
   border-radius: calc(var(--u) * 1);
   background: var(--paper);
   color: var(--ink);
-  font: 700 calc(var(--u) * 1.38)/1 var(--body);
+  font: 700 calc(var(--u) * 1.28)/1 var(--body);
 }
 .card.fresh.s-yellow .face::after, .card.fresh.s-bird .face::after { background: var(--ink); color: var(--paper); }
 

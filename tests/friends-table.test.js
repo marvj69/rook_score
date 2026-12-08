@@ -140,8 +140,8 @@ function keysIn(x, out) {
 
 // The test's own idea of what a device may be shown of one event.
 function shownTo(ev, mine) {
-  // Bids, cards played and the score are for everyone, exactly as the table has them.
-  if (ev.e === 'bid' || ev.e === 'play' || ev.e === 'score') return ev;
+  // Bids, the nest turned up, cards played and the score are for everyone, exactly as the table has them.
+  if (ev.e === 'bid' || ev.e === 'nest' || ev.e === 'play' || ev.e === 'score') return ev;
   const out = clone(ev);
   if (ev.e === 'deal') {
     out.hands = {};
@@ -149,7 +149,6 @@ function shownTo(ev, mine) {
       if (mine[p]) out.hands[p] = hand.slice();
     });
   }
-  if (ev.e === 'nest' && !mine[ev.p]) delete out.cards;
   if (ev.e === 'trump' && !mine[ev.p]) delete out.buried;
   return out;
 }
@@ -171,7 +170,6 @@ function scrambled(table, device) {
   g.voids = g.voids.map(v => v.map(x => 1 - x));
   for (const ev of t.events) {
     if (ev.e === 'deal') ev.hands = ev.hands.map((hand, p) => (mine[p] ? hand : junk(hand)));
-    if (ev.e === 'nest' && !mine[ev.p]) ev.cards = junk(ev.cards);
     if (ev.e === 'trump' && !mine[ev.p]) ev.buried = junk(ev.buried);
   }
   t.est = { 0: { maxBid: 175, suit: 3 }, 1: { maxBid: 5, suit: 0 }, 2: { maxBid: 60, suit: 1 }, 3: { maxBid: 90, suit: 2 } };
@@ -391,7 +389,7 @@ test('a new table seats people, open seats and bots as asked', () => {
       { name: 'Hal', kind: 'bot', owner: null },
     ],
     rules: { target: 500, mustWinByBid: true },
-    gameNo: 1, pure: false, startedAt: 0, endedAt: 0, ms: 0, lastAt: 0, version: 0,
+    gameNo: 1, pure: false, startedAt: 0, endedAt: 0, ms: 0, lastAt: 0, version: 0, changedAt: T0,
     game: E.newGame({ target: 500, mustWinByBid: true }),
     seq: 0, events: [], est: {}, moves: {}, final: null, last: null, past: [],
   });
@@ -471,10 +469,17 @@ test('joining takes an open seat, and asking twice is not an error', () => {
   assert.deepEqual(table.seats.map(s => s.owner), [HOST, anna, HOST, anna]);
   assert.equal(table.pure, true);
 
-  // A bot's seat is not there to take.
+  // A bot's seat is not there to take, but a bot's name is: the bot takes another.
   const withBot = make('H?b?');
   refused(withBot, 'SEAT_TAKEN', () => T.join(withBot, anna, 2, 'Rae', T0));
-  refused(withBot, 'NAME_TAKEN', () => T.join(withBot, anna, 1, 'juno', T0));
+  assert.equal(withBot.seats[2].name, 'Juno');
+  accepted(withBot, () => T.join(withBot, anna, 1, 'juno', T0));
+  assert.equal(withBot.seats[1].name, 'juno');
+  assert.equal(withBot.seats[2].kind, 'bot');
+  assert.notEqual(withBot.seats[2].name.toLowerCase(), 'juno');
+  assert.equal(new Set(withBot.seats.map(s => s.name.toLowerCase())).size, 4);
+  // A person's name is not given up the same way.
+  refused(withBot, 'NAME_TAKEN', () => T.setSeat(withBot, HOST, 3, { kind: 'here', name: 'JUNO' }, T0));
 
   // Once the cards are out a name stays as it is on the sheet.
   T.start(table, HOST, T0, A.mulberry32(3));
@@ -1482,6 +1487,76 @@ test('a seat given up in the middle of a hand can be taken by another phone, whi
   }
 });
 
+test('a game stuck on one seat for three minutes can be handed to a bot by anyone at the table, even with the host gone', () => {
+  const [anna, ben, cleo] = [DEVICES.A, DEVICES.B, DEVICES.C];
+  assert.equal(T.STUCK_MS, 3 * 60000);
+  const sim = simOf(started('HABC', 77), 77);
+  // The host's phone dies with the game waiting on the host.
+  let table = playUntil(sim, t => t.game.phase === 'play' && T.actor(t) === 0);
+  const at = sim.clock;
+  assert.equal(table.changedAt, at, 'the table knows when it last changed');
+  const later = at + T.STUCK_MS;
+
+  // Too soon, or with no time at all, or a clock that runs backwards: the seat is left alone.
+  for (const now of [at, later - 1, at - 1000, undefined, null, NaN, '9e99']) {
+    refused(table, 'NOT_READY', () => T.setSeat(table, anna, 0, { kind: 'bot' }, now), /few more minutes/);
+  }
+  // Someone with no seat here never may, however long the wait.
+  refused(table, 'NOT_HOST', () => T.setSeat(table, STRANGER, 0, { kind: 'bot' }, later + 3600000));
+  refused(table, 'NOT_HOST', () => T.setSeat(table, null, 0, { kind: 'bot' }, later));
+  // Only a bot, and only for the seat the game is waiting on.
+  for (const change of [{ kind: 'open' }, { kind: 'here', name: 'Anna' }, null, 'bot', {}]) {
+    refused(table, 'NOT_HOST', () => T.setSeat(table, anna, 0, change, later));
+  }
+  for (const seat of [2, 3, 1, -1, 4, '0', null]) refused(table, 'NOT_HOST', () => T.setSeat(table, anna, seat, { kind: 'bot' }, later));
+
+  // Any change at the table starts the wait again.
+  const stirred = clone(table);
+  accepted(stirred, () => T.leave(stirred, cleo, at + 60000));
+  refused(stirred, 'NOT_READY', () => T.setSeat(stirred, anna, 0, { kind: 'bot' }, later));
+  accepted(stirred, () => T.setSeat(stirred, anna, 0, { kind: 'bot' }, at + 60000 + T.STUCK_MS));
+
+  // Three minutes on, Anna gives the host's seat to a bot. It is a bot like any other.
+  accepted(table, () => T.setSeat(table, anna, 0, { kind: 'bot' }, later));
+  assert.deepEqual(table.seats[0], { name: 'Robin', kind: 'bot', owner: null });
+  assert.equal(table.changedAt, later);
+  assert.equal(table.pure, false);
+  assert.deepEqual(table.final.seats[0], { name: 'Robin', kind: 'bot' });
+  assert.equal(table.host, HOST, 'the host is still the host');
+  // Ben asked at the same moment: the seat already has its bot, and that is not an error.
+  nothing(table, () => T.setSeat(table, ben, 0, { kind: 'bot' }, later));
+  assert.equal(T.botTurn(table), 0);
+  assert.ok(T.runBots(table, later, sim.rng, QUICK) >= 1);
+  sound(table);
+  viewsHold(table);
+
+  // The host comes back and takes the seat back from the bot.
+  accepted(table, () => T.setSeat(table, HOST, 0, { kind: 'here', name: 'Pat' }, later + 5000));
+  assert.deepEqual(table.seats[0], { name: 'Pat', kind: 'human', owner: HOST });
+  sim.clock = later + 5000;
+
+  // Nobody may hand their own seat to a bot this way: when it is their turn, they play.
+  table = playUntil(sim, t => T.actor(t) === 1);
+  refused(table, 'NOT_HOST', () => T.setSeat(table, anna, 1, { kind: 'bot' }, sim.clock + T.STUCK_MS));
+
+  // A seat given up in the middle of a hand is stuck the same way, and gets a bot the same way.
+  accepted(table, () => T.leave(table, cleo, sim.clock));
+  table = playUntil(sim, t => T.actor(t) === 3);
+  const open = sim.clock;
+  assert.equal(table.seats[3].owner, null);
+  refused(table, 'NOT_READY', () => T.setSeat(table, ben, 3, { kind: 'bot' }, open + T.STUCK_MS - 1));
+  accepted(table, () => T.setSeat(table, ben, 3, { kind: 'bot' }, open + T.STUCK_MS));
+  assert.equal(table.seats[3].kind, 'bot');
+  T.runBots(table, open + T.STUCK_MS, sim.rng, QUICK);
+  sound(table);
+  viewsHold(table);
+
+  // Between hands, before the first deal and after the last, the seats are the host's alone.
+  table = playUntil(sim, handOver);
+  for (const seat of [0, 1, 2]) refused(table, 'NOT_HOST', () => T.setSeat(table, anna, seat, { kind: 'bot' }, sim.clock + 3600000));
+  nothing(table, () => T.setSeat(table, anna, 3, { kind: 'bot' }, sim.clock + 3600000));
+});
+
 test('the names a game is filed under are those of the people who played it, whoever has left since', () => {
   const [anna, ben, cleo] = [DEVICES.A, DEVICES.B, DEVICES.C];
   // Everybody bids low and passes, so whoever takes it makes it and the game ends on this hand.
@@ -1797,14 +1872,18 @@ test('someone who only knows the code sees the table but not a single card', () 
     ['Pat', 'human', false, false, true], ['Quinn', 'human', false, false, false], ['Juno', 'bot', false, false, false], ['Sol', 'human', false, false, false],
   ]);
   assert.equal(JSON.stringify(v).includes('hands'), false);
-  // The host with no seat of their own still runs the table, and is shown no cards either.
+  // The host with no seat of their own still runs the table, and is shown nobody's hand either: only what
+  // lies face up for the whole table, the nest once it is turned up and the cards played.
   const hostless = clone(table);
   T.setSeat(hostless, HOST, 0, { kind: 'open' }, sim.clock);
   const hv = T.view(hostless, HOST);
   assert.deepEqual([hv.member, hv.host], [true, true]);
   assert.equal(hv.events.length, hostless.events.length);
   assert.deepEqual(hv.events[0].hands, {});
-  assert.equal(hv.events.some(ev => 'cards' in ev || ('buried' in ev && ev.e === 'trump')), false);
+  assert.equal(hv.events.some(ev => 'buried' in ev && ev.e === 'trump'), false);
+  const nests = hv.events.filter(ev => ev.e === 'nest');
+  assert.ok(nests.length > 0);
+  for (const ev of nests) assert.deepEqual(ev.cards, hostless.events[ev.i - hostless.events[0].i].cards);
   refused(hostless, 'NOT_SEATED', () => T.act(hostless, HOST, { kind: 'deal', handNo: 1 }, sim.clock, sim.rng));
   viewsHold(hostless);
 });

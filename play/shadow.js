@@ -70,6 +70,19 @@
     return piles.some(pile => pile.indexOf(c) >= 0);
   }
 
+  /* The nest turned face up in the middle, before the bidder picks it up. The
+     five real cards are put where the nest lies, so they are seen to come
+     from it. A nest already turned up is left as it is. */
+  function lay(G, cards, swaps) {
+    if (G.phase !== 'nest' || G.nestTaken) corrupt('there is no nest lying in the middle');
+    if (!areCards(cards, E.NEST_SIZE)) corrupt('that is not a nest of five cards');
+    for (const c of cards) if (!faceDown(G, c)) corrupt('nest card ' + c + ' is already in view');
+    cards.forEach((c, k) => {
+      if (G.nest[k] !== c) swap(G, c, G.nest[k], swaps);
+    });
+    G.nestOrig = cards.slice();
+  }
+
   function deal(G, ev) {
     const me = G.me;
     // A hand is dealt at an empty table, after the score of the hand before, or to start a rematch.
@@ -141,17 +154,13 @@
       E.applyBid(G, p, ev.a);
     } else if (ev.e === 'nest') {
       if (G.phase !== 'nest' || G.nestTaken || p !== G.bidder) corrupt('nobody is due the nest');
-      if (p === 0 && G.own && ev.cards != null) {
-        if (!areCards(ev.cards, E.NEST_SIZE)) corrupt('that is not a nest of five cards');
-        // The five real cards are put where the nest lies, so they are seen to come from it.
-        for (const c of ev.cards) if (!faceDown(G, c)) corrupt('nest card ' + c + ' is already in view');
-        ev.cards.forEach((c, k) => {
-          if (G.nest[k] !== c) swap(G, c, G.nest[k], swaps);
-        });
+      if (ev.cards != null) {
+        // Everyone is shown the nest, so the five real cards are where it lies when it is picked up.
+        lay(G, ev.cards, swaps);
         E.takeNest(G);
         G.nestOrig = ev.cards.slice();
       } else {
-        // Without the cards this is no longer a seat this device can see into.
+        // A table from before the nest was shown to everyone sends it only to the bidder.
         if (p === 0) G.own = false;
         E.takeNest(G);
       }
@@ -271,7 +280,14 @@
     return G;
   }
 
-  const api = { rot, unrot, rotEntry, build, apply, resolve };
+  // The face-down exchanges that put this nest in the middle, to be made on screen before it is turned up.
+  function turnUp(G, cards) {
+    const swaps = [];
+    lay(G, cards, swaps);
+    return { swaps };
+  }
+
+  const api = { rot, unrot, rotEntry, build, apply, resolve, turnUp };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Shadow = api;
 })(typeof self !== 'undefined' ? self : this);

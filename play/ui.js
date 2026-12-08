@@ -61,7 +61,7 @@
   const pace = () => (prefs.fast ? 0.5 : 1) * (reduced ? 0.6 : 1);
 
   let G = null;
-  const ui = { armed: -1, shake: -1, win: -1, dealt: null, est: {}, canAct: false, nestMode: false, trump: -1, bury: [], plan: null, T: null, lastSaid: [null, null, null, null] };
+  const ui = { armed: -1, shake: -1, win: -1, dealt: null, est: {}, canAct: false, nestMode: false, reveal: false, trump: -1, bury: [], plan: null, T: null, lastSaid: [null, null, null, null] };
   const L = { ok: false };
   let app, stage;
 
@@ -70,10 +70,12 @@
   let runId = 0;
   let pending = null;
   let waiter = null; // a friends table's loop, waiting for news
+  let endReveal = null; // moves on from the middle lying face up (showNest)
   let F = null; // the friends table being played, or null at the solo table
   class Halt extends Error {}
   function halt() {
     runId++;
+    if (endReveal) endReveal();
     if (pending) {
       const p = pending;
       pending = null;
@@ -423,6 +425,9 @@
       });
     } else {
       const slots = handSlots(mine.length);
+      // A shared phone is shown round the table while the middle is face up, so the hand on it turns over.
+      // It stays over until the phone is back in the right hands.
+      const up = !(sharedPhone() && (ui.reveal || F.cover));
       mine.forEach((c, i) => {
         if (dealt && !dealt.has(c)) { T[c] = deck(); return; }
         const s = slots[i];
@@ -434,7 +439,7 @@
         }
         if (ui.armed === c) { y -= 22; cls += ' armed'; }
         if (ui.shake === c) cls += ' shake';
-        T[c] = { x: s.x, y, rot: s.rot, sc: 1, z: 100 + i, up: true, op: 1, cls };
+        T[c] = { x: s.x, y, rot: s.rot, sc: 1, z: 100 + i, up, op: 1, cls };
       });
     }
 
@@ -449,9 +454,12 @@
       });
     }
 
+    // Once the bidding is over the nest is turned face up and spread out for everyone to see.
+    const spread = ui.reveal ? Math.min(L.cw * 0.5, (L.W * 0.52 - L.cw * 0.9) / 4) : 0;
     G.nest.forEach((c, i) => {
       if (dealt && !dealt.has(c)) { T[c] = deck(); return; }
-      T[c] = { x: L.cx + (i - 2) * L.cw * 0.3, y: L.tcy, rot: (i - 2) * 7, sc: 0.8, z: 40 + i, up: false, op: 1, cls: '' };
+      if (spread) T[c] = { x: L.cx + (i - 2) * spread, y: L.tcy, rot: (i - 2) * 3, sc: 0.9, z: 200 + i, up: true, op: 1, cls: '' };
+      else T[c] = { x: L.cx + (i - 2) * L.cw * 0.3, y: L.tcy, rot: (i - 2) * 7, sc: 0.8, z: 40 + i, up: false, op: 1, cls: '' };
     });
 
     G.trick.forEach((t, i) => {
@@ -488,6 +496,8 @@
 
   function place(animate) {
     if (!L.ok || !G) return;
+    // The note over the tray can grow a line, which moves the tray and the grid: they are measured where they are now.
+    if (ui.nestMode) measureNest();
     const T = computeTargets();
     ui.T = T;
     for (let c = 0; c <= E.BIRD; c++) apply(c, T[c], animate !== false);
@@ -534,7 +544,7 @@
       meter.setAttribute('aria-label', 'This hand: we have ' + we + ', they have ' + they + '. The bid is ' + G.bid + '.');
     }
     $('#btn-last').disabled = !(G.phase === 'play' && G.tricks.length > 0);
-    $('#nest-label').hidden = !(G.phase === 'bid' && !ui.dealt);
+    $('#nest-label').hidden = !((G.phase === 'bid' && !ui.dealt) || ui.reveal);
   }
 
   function renderSeats() {
@@ -687,7 +697,7 @@
     let rows = '<tr><td>Taken in tricks</td><td>' + col(0) + '</td><td>' + col(1) + '</td></tr>';
     if (en.buriedPts > 0) {
       const give = t => (t === dt ? '+' + en.buriedPts : '');
-      rows += '<tr><td>Points buried in the nest</td><td>' + give(0) + '</td><td>' + give(1) + '</td></tr>';
+      rows += '<tr><td>Points buried in the middle</td><td>' + give(0) + '</td><td>' + give(1) + '</td></tr>';
     }
     const d = t => '<td' + (en.delta[t] < 0 ? ' class="neg"' : '') + '>' + signed(en.delta[t]) + '</td>';
     rows += '<tr><td>This hand</td>' + d(0) + d(1) + '</tr>';
@@ -699,7 +709,7 @@
     const s = summaryHtml(en);
     const html = '<div class="panel-head"><h2><span class="verdict ' + (s.good ? 'good' : 'bad') + (byName ? ' by' : '') + '">' + s.title + '</span></h2></div>' +
       '<p class="lede">' + s.lede + '</p>' + s.table +
-      '<h3>Buried in the nest</h3><div class="minis" id="sum-nest"></div>' +
+      '<h3>Buried in the middle</h3><div class="minis" id="sum-nest"></div>' +
       '<div class="actions"><button class="btn primary wide" id="sum-next">Deal the next hand</button></div>';
     const sh = openSheet(html, { sticky: true, tone: s.good ? 'success' : 'danger' });
     const box = $('#sum-nest', sh.el);
@@ -731,7 +741,7 @@
       ? (o.again ? '<button class="btn primary wide" id="over-again">Play again</button><button class="btn wide" id="over-seats">' + esc(o.seatsTitle) + '</button>' : '<p class="await">' + o.note + '</p>') + '<button class="btn wide" id="over-leave">Leave the table</button>'
       : '<button class="btn primary wide" id="over-again">Play again</button><a class="btn wide" href="' + KEEPER + '">Back to the score keeper</a>') + '</div>';
     const html = '<div class="panel-head"><h2><span class="verdict ' + (won ? 'win' : 'bad') + (byName ? ' by' : '') + '">' + (byName ? pair(G.winner) + ' win' : won ? 'You win' : 'They win') + '</span></h2></div>' +
-      '<p class="lede">Final score ' + num(a) + ' to ' + num(b) + ' after ' + G.log.length + (G.log.length === 1 ? ' hand. ' : ' hands. ') + s.lede + ' ' + (ENDINGS[G.how] || '') + '</p>' +
+      '<p class="lede">Final score ' + num(a) + ' to ' + num(b) + ' after ' + G.log.length + (G.log.length === 1 ? ' hand. ' : ' hands. ') + s.lede + ' ' + (G.how === 'bid' && a < b ? 'Making the bid with ' + TARGET + ' or more wins the game, even with fewer points.' : ENDINGS[G.how] || '') + '</p>' +
       '<p class="kept' + ((o ? o.kept.ok : kept) ? '' : ' not') + '">' + (o ? esc(o.kept.text) : kept ? 'Saved to your Game Library.' : 'Couldn’t save the result. Check your phone’s storage and reopen the game to try again.') + '</p>' +
       (o ? acts + padHtml(G.log) : padHtml(G.log) + acts);
     const sh = openSheet(html, { sticky: true, tone: won ? 'gold' : 'danger' });
@@ -773,14 +783,17 @@
     '<h3>The deck</h3><p>57 cards: 1 to 14 in red, yellow, green and black, plus the Bird. In every color the 14 is the highest card and the 1 is the lowest.</p>' +
     '<h3>Points</h3><p>Each hand is worth 180 points. Point cards have a round badge.</p>' +
     '<div class="pts"><div><b>15</b>each 1</div><div><b>10</b>each 14</div><div><b>10</b>each 10</div><div><b>5</b>each 5</div><div><b>20</b>the Bird</div></div>' +
-    '<h3>Teams and the deal</h3><p>' + nm(0) + ' and ' + nm(2) + ' play against ' + nm(1) + ' and ' + nm(3) + '. Each player gets 13 cards and 5 go face down in the nest. The deal moves one seat to the left each hand.</p>' +
+    '<h3>Teams and the deal</h3><p>' + nm(0) + ' and ' + nm(2) + ' play against ' + nm(1) + ' and ' + nm(3) + '. Each player gets 13 cards and 5 go face down in the middle. The deal moves one seat to the left each hand.</p>' +
     '<h3>Bidding</h3><p>The player to the dealer’s left starts. A bid is the number of points your team promises to take, from 5 to 180 in steps of 5. Bid more than the last bid or pass. Once you pass you are out for the hand. The auction ends when three players have passed. If the first three pass without a bid, the fourth has to bid.</p>' +
-    '<h3>The nest and trump</h3><p>The high bidder picks up the nest, names a trump color, then buries five cards face down.</p><p>Bury cards without points first. If you have to bury point cards, bury trump point cards before other point cards. The other team gets any points you bury.</p>' +
+    '<h3>The middle and trump</h3><p>When the bidding ends, the middle is turned face up for everyone to see. Then whoever won the bid picks it up, names a trump color, and buries five cards face down.</p><p>Bury cards without points first. If you have to bury point cards, bury trump point cards before other point cards. The other team gets any points you bury.</p>' +
     '<h3>The Bird</h3><p>The Bird belongs to the trump color and is its lowest card, below the 1.</p>' +
     '<h3>Playing</h3><p>The bidder leads the first trick. Follow the color of the first card if you can. If someone leads the Bird, follow trump. If you can’t follow suit, play any card.</p><p>The highest trump wins the trick. If no one plays trump, the highest card of the color led wins. The winner leads next.</p>' +
     '<h3>Scoring</h3><p>If the bidding team takes at least its bid, both teams score the points they took. If it falls short, it loses the amount of the bid and the other team still scores what it took.</p>' +
     '<h3>Winning</h3><p>You win when you make your bid and finish the hand with at least ' + TARGET + ' points. You can still earn points when the other team makes its bid.</p>' +
-    '<p>A team with ' + TARGET + ' or more also wins when the other team bids and goes set, unless “Must win by making bid” is on in the score keeper’s settings. A lead of 1,000 ends the game at once.</p>' +
+    // A friends table plays by the host's rule, whatever this phone's settings say.
+    '<p>' + (!F ? 'A team with ' + TARGET + ' or more also wins when the other team bids and goes set, unless “Must win by making bid” is on in the score keeper’s settings.'
+      : G && G.mustWinByBid ? 'At this table a team has to make its own bid to win. Reaching ' + TARGET + ' when the other team goes set is not enough.'
+      : 'A team with ' + TARGET + ' or more also wins when the other team bids and goes set.') + ' A lead of 1,000 ends the game at once.</p>' +
     '</div>';
 
   function showRules() {
@@ -824,9 +837,18 @@
         F.hooks.leave();
         return;
       }
-      const c = openSheet('<div class="panel-head"><h2>Start over?</h2></div><p class="lede">The score is ' + G.scores[0] + ' to ' + G.scores[1] + '. Starting over will erase this game.</p>' +
-        '<div class="actions"><button class="btn primary wide" id="cf-yes">Start a new game</button><button class="btn wide" data-close>Keep playing</button></div>', { center: true, tone: 'danger acts' });
-      $('#cf-yes', c.el).addEventListener('click', () => { c.close(); goHome(); });
+      startOver(G, false);
+    });
+  }
+
+  // Asks before a game in progress is thrown away, then deals a fresh one. Back out and the game is as it was.
+  function startOver(g, fromHome) {
+    const c = openSheet('<div class="panel-head"><h2>Start over?</h2></div><p class="lede">The score is ' + num(g.scores[0]) + ' to ' + num(g.scores[1]) + '. Starting over will erase this game.</p>' +
+      '<div class="actions"><button class="btn primary wide" id="cf-yes">Start a new game</button><button class="btn wide" data-close>' + (fromHome ? 'Keep this game' : 'Keep playing') + '</button></div>', { center: true, tone: 'danger acts' });
+    $('#cf-yes', c.el).addEventListener('click', () => {
+      c.close();
+      store.del(KEY_GAME);
+      newGame();
     });
   }
 
@@ -860,7 +882,7 @@
   async function humanBid() {
     const o = E.bidOptions(G);
     const info = $('#bid-info');
-    if (G.mustBid) info.textContent = 'Everyone else passed, so the nest is yours. Name your bid.';
+    if (G.mustBid) info.textContent = 'Everyone else passed, so the bid is yours. Name the amount.';
     else if (!o.canBid) info.textContent = NAMES[G.highBidder] + ' bid the maximum of 180. You can only pass.';
     else if (G.highBidder < 0) info.textContent = 'No bids yet. Open with any amount, or pass.';
     else info.textContent = NAMES[G.highBidder] + (G.highBidder === 2 ? ', your partner,' : '') + ' has the bid at ' + G.high + '.';
@@ -908,11 +930,63 @@
     await wait(p === 0 ? 200 : 300);
     if (G.phase === 'nest') {
       await wait(350);
-      await stamp('<small>' + nm(G.bidder) + verb(G.bidder, ' take', ' takes') + ' the nest at</small><b>' + G.bid + '</b>', 1200, G.bidder % 2 ? 'they' : 'we');
+      await stamp('<small>' + nm(G.bidder) + ' won the bid at</small><b>' + G.bid + '</b>', 1200, G.bidder % 2 ? 'they' : 'we');
     }
   }
 
   /* ---------- Trump and the nest ---------- */
+
+  // How long the nest lies face up once someone has won the bid. A tap on the table moves on sooner.
+  const NEST_SHOWN_MS = 8000;
+
+  // The nest turned face up in the middle for everyone, before the bidder picks it up.
+  // A phone that is passed round is also shown round: its hand lies face down and it waits for the tap.
+  async function showNest() {
+    const id = runId;
+    const shared = sharedPhone();
+    ui.reveal = true;
+    Snd.card();
+    place(true);
+    render();
+    setHint(shared ? 'Show everyone the middle, then tap to go on.' : 'Here’s the middle. Tap to go on.');
+    let done;
+    const moveOn = e => {
+      if (!e.target.closest('button, .sheet, a')) done();
+    };
+    // Enter or Space moves on too, unless a sheet is open or a button has the keyboard.
+    const keyOn = e => {
+      if ((e.key === 'Enter' || e.key === ' ') && !e.repeat && !document.querySelector('.sheet') && !e.target.closest('button, a, input')) {
+        e.preventDefault();
+        done();
+      }
+    };
+    try {
+      await new Promise((res, rej) => {
+        let timer = 0;
+        // The time runs only while the table is in sight: not under the menu or the rules.
+        const later = ms => { timer = setTimeout(() => (document.querySelector('.sheet') ? later(1000) : done()), ms); };
+        if (!shared) later(NEST_SHOWN_MS);
+        done = () => {
+          clearTimeout(timer);
+          endReveal = null;
+          if (id === runId) res();
+          else rej(new Halt());
+        };
+        // Leaving the table, or the table going, ends it at once (see halt and nudge).
+        endReveal = done;
+        stage.addEventListener('click', moveOn);
+        document.addEventListener('keydown', keyOn);
+      });
+    } finally {
+      stage.removeEventListener('click', moveOn);
+      document.removeEventListener('keydown', keyOn);
+      if (id === runId) {
+        ui.reveal = false;
+        setHint('');
+        render();
+      }
+    }
+  }
 
   const currentPlan = () => ui.plan || E.discardPlan(G.hands[0], -1);
 
@@ -947,7 +1021,7 @@
     if (i >= 0) {
       if (plan.locked.indexOf(c) >= 0) {
         setHint('');
-        $('#bury-note').textContent = 'That card must stay in the nest.';
+        $('#bury-note').textContent = 'That card must stay in the middle.';
         shake(c);
         return;
       }
@@ -955,6 +1029,7 @@
     } else {
       if (plan.forced && ui.trump < 0) {
         $('#bury-note').textContent = 'Name trump first. Which point cards must go depends on it.';
+        place(true);
         return;
       }
       if (plan.pool.indexOf(c) < 0) {
@@ -963,7 +1038,8 @@
         return;
       }
       if (ui.bury.length >= 5) {
-        $('#bury-note').textContent = 'The nest is full. Tap a buried card to take it back.';
+        $('#bury-note').textContent = 'The middle is full. Tap a buried card to take it back.';
+        place(true);
         return;
       }
       ui.bury.push(c);
@@ -977,7 +1053,7 @@
     ui.trump = -1;
     ui.plan = null;
     ui.bury = [];
-    $('#nest-title').textContent = 'You took the nest at ' + G.bid;
+    $('#nest-title').textContent = 'You won the bid at ' + G.bid;
     document.querySelectorAll('.trump-opt').forEach(b => {
       const s = Number(b.dataset.suit);
       const n = G.hands[0].filter(c => E.suitOf(c) === s).length;
@@ -1009,13 +1085,15 @@
     let choice;
     if (b === 0) {
       if (!G.nestTaken) {
+        await showNest();
         E.takeNest(G);
         save();
         Snd.take();
       }
       choice = await humanNest();
     } else {
-      setHint(NAMES[b] + ' picks up the nest.');
+      if (!G.nestTaken) await showNest();
+      setHint(NAMES[b] + ' picks up the middle.');
       if (!G.nestTaken) {
         E.takeNest(G);
         save();
@@ -1202,6 +1280,7 @@
     $('#nestui').classList.add('shut');
     app.classList.remove('nesting');
     ui.nestMode = false;
+    ui.reveal = false;
     ui.canAct = false;
     ui.dealt = null;
     ui.armed = -1;
@@ -1232,20 +1311,6 @@
     begin(g);
   }
 
-  function goHome() {
-    halt();
-    closeSheets();
-    store.del(KEY_GAME);
-    G = null;
-    for (const o of cards) {
-      o.key = '';
-      o.el.style.opacity = 0;
-    }
-    syncHome(null);
-    $('#home').classList.remove('away');
-    syncInert();
-  }
-
   let resumable = null;
   function syncHome(saved) {
     resumable = saved;
@@ -1267,6 +1332,9 @@
   // Thrown into an open prompt when the table moved on without it.
   class Redo extends Error {}
 
+  // A phone passed between several players at one friends table.
+  const sharedPhone = () => !!F && F.mine.length > 1;
+
   // On a shared phone "You" changes hands, so that seat carries the real name.
   function seatLabel(p) {
     return F && p === 0 && F.me >= 0 && F.mine.length > 1 ? F.names[F.me] : NAMES[p];
@@ -1280,6 +1348,8 @@
   }
   // Moves the loop on, out of a wait or out of a prompt that no longer holds.
   function nudge(hard) {
+    // A seat or a table that is gone is not kept waiting behind the middle.
+    if (hard && endReveal) endReveal();
     if (waiter) waiter.resolve();
     else if (pending && F && (F.asking || (hard && F.waiting))) {
       const p = pending;
@@ -1372,7 +1442,10 @@
     F.fresh = false;
     F.gameNo = v.gameNo;
     F.sent = [];
-    G = S.build(v, F.me, opening ? v.from : v.seq);
+    // Back at the table while the middle still lies face up, unseen here: it is shown rather than skipped.
+    const last = opening ? null : eventAt(v, v.seq - 1);
+    const reveal = last && last.e === 'nest' && last.cards != null && F.mine.indexOf(last.p) < 0 && F.saw !== v.gameNo + ':' + last.i;
+    G = S.build(v, F.me, opening ? v.from : reveal ? last.i : v.seq);
     F.summed = G.phase === 'scored' && G.seen === read ? read : -1;
     ui.armed = -1;
     ui.win = -1;
@@ -1491,7 +1564,22 @@
       S.apply(G, ev);
       await afterBid(p, ev.a);
     } else if (ev.e === 'nest') {
-      if (p !== 0) setHint(NAMES[p] + ' picks up the nest.');
+      const shown = ev.cards != null;
+      if (shown) {
+        traded(S.turnUp(G, ev.cards).swaps);
+        await showNest();
+        F.saw = F.gameNo + ':' + ev.i;
+      }
+      // Everyone has just looked at a shared phone. It goes back to whoever plays next before any hand shows.
+      if (shown && sharedPhone()) {
+        traded(S.apply(G, ev).swaps);
+        Snd.take();
+        F.cover = true;
+        render();
+        place(true);
+        return;
+      }
+      if (p !== 0) setHint(NAMES[p] + ' picks up the middle.');
       traded(S.apply(G, ev).swaps);
       Snd.take();
       render();
@@ -1618,7 +1706,7 @@
       return news();
     }
     if (!v) {
-      setHint('Finding the table.');
+      setHint(link.status === 'offline' ? 'Can’t reach the table. Still trying…' : 'Finding the table.');
       return news();
     }
     seated(v);
@@ -1687,8 +1775,38 @@
     if (ours) return takeTurn();
     render();
     const seat = abs < 0 ? null : v.seats[abs];
-    setHint(!seat || seat.kind === 'bot' ? '' : seat.open ? 'Waiting for someone to fill the open seat.' : 'Waiting for ' + NAMES[a] + '.');
+    setHint(!seat || seat.kind === 'bot' ? '' : (seat.open ? 'Waiting for someone to fill the open seat.' : 'Waiting for ' + NAMES[a] + '.') + stalled(v, seat));
     return news();
+  }
+
+  /* A phone that went away leaves its seat waiting. The host can hand that seat to a bot at any time,
+     and anyone at the table can once it has stood still for Table.STUCK_MS: the host may be the one who
+     went. After a long wait the hint says who can, and how. The wait is timed from the last change this
+     phone saw, so it never ends sooner than the table's own. Returns what to add to the hint. */
+  const STALL_MS = 60000;
+  const STUCK_MS = self.Table.STUCK_MS;
+  function stalled(v, seat) {
+    if (F.link.kind !== 'net') return '';
+    if (!F.stall || F.stall.key !== v.version) {
+      if (F.stall) F.stall.t.forEach(clearTimeout);
+      const f = F;
+      // They only wake a loop that is idle: never one asking this phone for a move.
+      const wake = ms => setTimeout(() => { if (F === f) { f.hooks.stuck(); if (waiter) waiter.resolve(); } }, ms + 50);
+      F.stall = { key: v.version, at: Date.now(), t: [wake(STALL_MS), wake(STUCK_MS)] };
+      return '';
+    }
+    const waited = Date.now() - F.stall.at;
+    const can = waited >= (v.host ? STALL_MS : STUCK_MS);
+    const host = v.seats.filter(s => s.host)[0];
+    if (seat.open) return can ? ' To play on, give it to a bot from the menu.' : '';
+    if (!can && (waited < STALL_MS || !host || seat.host)) return '';
+    return ' If they’ve left, ' + (can ? 'give their seat to a bot from the menu.' : host.name + ' can give their seat to a bot.');
+  }
+
+  // The seat this phone may give to a bot though it is not the host's phone (see stalled), or -1.
+  function stuck() {
+    const v = F && F.link.view;
+    return v && F.stall && F.stall.key === v.version && Date.now() - F.stall.at >= STUCK_MS ? v.actor : -1;
   }
 
   async function runFriends() {
@@ -1759,7 +1877,8 @@
        owed(view)   whether that finished game was filed just now with nobody told
        leave()      the player asked to leave
        manage()     the player asked for the seats and invites
-       menu()       { title, note } for that row of the menu */
+       menu()       { title, note } for that row of the menu
+       stuck()      the table has stood still a while: what the seats offer may have changed */
   function enter(link, hooks, live) {
     halt();
     closeSheets();
@@ -1819,7 +1938,7 @@
     setTimeout(() => app.classList.remove('deaf'), 400);
   }
 
-  self.Play = { enter, exit, openSheet, headHtml, esc, unlock: Snd.unlock, seated: () => !!F, mustWinByBid: () => store.get(KEY_MUST_WIN_BY_BID) === true };
+  self.Play = { enter, exit, openSheet, headHtml, esc, unlock: Snd.unlock, seated: () => !!F, stuck, mustWinByBid: () => store.get(KEY_MUST_WIN_BY_BID) === true };
 
   /* ---------- Input ---------- */
 
@@ -1998,8 +2117,7 @@
     });
     $('#btn-fresh').addEventListener('click', () => {
       Snd.unlock();
-      store.del(KEY_GAME);
-      syncHome(null);
+      if (resumable) startOver(resumable, true);
     });
     $('#btn-rules').addEventListener('click', showRules);
     // Leaving the table, or switching away from it, stops the clock and keeps the game.

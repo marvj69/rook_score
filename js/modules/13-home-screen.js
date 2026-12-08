@@ -126,7 +126,9 @@ function fileWaitingGames(outboxKey, accepts) {
   });
   // A full device leaves them waiting rather than losing them.
   if (fresh.length && !setLocalStorage("savedGames", [...savedGames, ...fresh])) return false;
-  removeLocalStorageKey(outboxKey);
+  // The list is cleared only if it is still the one just read (same text, so the same cached object): a game the
+  // play page finished meanwhile in another tab stays, and the next pass files it and skips the ones filed now.
+  if (getLocalStorage(outboxKey, []) === waiting) removeLocalStorageKey(outboxKey);
   return !fresh.every(isUnratedGame);
 }
 

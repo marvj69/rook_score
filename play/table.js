@@ -33,6 +33,11 @@
   const PAST_MAX = 3;
   // More bot moves than one hand can hold. A hand is at most 39 calls, the nest and 52 cards.
   const BOT_RUN_MAX = 200;
+  /* A game that has waited this long on one seat, with nothing else changing
+     at the table, is waiting on someone who has gone: a phone that died, or
+     the host stepping away. Then anyone at the table may give that seat to a
+     bot, not only the host, who may be the one who has gone (see standIn). */
+  const STUCK_MS = 3 * 60000;
 
   const MESSAGES = {
     BAD_REQUEST: 'That request does not make sense.',
@@ -116,12 +121,29 @@
     return name;
   }
 
-  function botName(seats, sheet, seat) {
-    const free = n => !nameTaken(seats, sheet, n, seat);
+  function botName(seats, sheet, seat, avoid) {
+    const free = n => n.toLowerCase() !== avoid && !nameTaken(seats, sheet, n, seat);
     if (free(BOT_NAMES[seat])) return BOT_NAMES[seat];
     for (const n of BOT_NAMES) if (free(n)) return n;
     for (let i = 1; i <= 4; i++) if (free('Bot ' + i)) return 'Bot ' + i;
     return 'Bot ' + (seat + 1);
+  }
+
+  /* A bot's name is only a label. A person who wants it gets it, and the bot,
+     in its seat and on the sheet, takes another. A person's name stays theirs. */
+  function makeWay(table, seat, wanted) {
+    const key = normName(wanted).toLowerCase();
+    const is = e => !!e && !!e.name && e.name.toLowerCase() === key;
+    const sheet = sheetOf(table);
+    const hits = [];
+    for (let i = 0; i < table.seats.length; i++) if (i !== seat && (is(table.seats[i]) || (!!sheet && is(sheet[i])))) hits.push(i);
+    if (!hits.length || hits.some(i => [table.seats[i], sheet && sheet[i]].some(e => is(e) && e.kind !== 'bot'))) return false;
+    for (const i of hits) {
+      const name = botName(table.seats, sheet, i, key);
+      if (is(table.seats[i])) table.seats[i].name = name;
+      if (sheet && is(sheet[i])) sheet[i] = { name, kind: 'bot' };
+    }
+    return true;
   }
 
   /* ---------- Seats ---------- */
@@ -152,6 +174,13 @@
     if (s.kind === 'human' && (!table.startOwners || s.owner !== table.startOwners[seat]
         || s.name.toLowerCase() !== table.final.seats[seat].name.toLowerCase())) table.substituted = true;
     table.final.seats[seat] = { name: s.name, kind: s.kind };
+  }
+
+  /* Every change to the table, and when it was made. How long the table has
+     stood still is how long it has been waiting on someone. */
+  function changed(table, now) {
+    table.version += 1;
+    table.changedAt = clock(now, table.changedAt);
   }
 
   // A device with no seat left has no retry worth remembering.
@@ -190,6 +219,7 @@
       ms: 0,
       lastAt: 0,
       version: 0,
+      changedAt: clock(o.now, 0),
       game: E.newGame({ target: TARGET, mustWinByBid }),
       seq: 0,
       events: [],
@@ -203,29 +233,48 @@
 
   /* Take an open seat. Asking again for a seat already held is not an error,
      so a request that was sent twice lands once. */
-  function join(table, device, seat, name) {
+  function join(table, device, seat, name, now) {
     if (!isDevice(device) || !isSeat(seat)) refuse('BAD_REQUEST');
     const s = table.seats[seat];
     if (holds(table, device, seat)) {
       // Once cards are out the name is on the score sheet and stays.
       if (table.game.phase !== 'idle') return false;
+      const moved = makeWay(table, seat, name);
       const renamed = freeName(table.seats, null, seat, name);
-      if (renamed === s.name) return false;
+      if (renamed === s.name && !moved) return false;
       s.name = renamed;
-      table.version += 1;
+      changed(table, now);
       return true;
     }
     if (!isOpen(s)) refuse('SEAT_TAKEN');
+    makeWay(table, seat, name);
     table.seats[seat] = { name: freeName(table.seats, sheetOf(table), seat, name), kind: 'human', owner: device };
     noteSeat(table, seat);
-    table.version += 1;
+    changed(table, now);
+    return true;
+  }
+
+  /* Someone at the table who is not the host may do one thing with a seat
+     that is not theirs: give it to a bot, when it is the seat the game is
+     waiting on and nothing has changed at the table for STUCK_MS. Returns
+     false when a bot is in that seat already (two people asked at once). */
+  function standIn(table, device, seat, change, now) {
+    const s = isSeat(seat) ? table.seats[seat] : null;
+    if (!seated(table, device) || !s || !change || change.kind !== 'bot') refuse('NOT_HOST');
+    if (s.kind === 'bot') return false;
+    if (seat !== actor(table) || holds(table, device, seat)) refuse('NOT_HOST');
+    if (!(clock(now, -Infinity) - clock(table.changedAt, table.lastAt) >= STUCK_MS)) {
+      refuse('NOT_READY', 'Give them a few more minutes.');
+    }
     return true;
   }
 
   /* The host changes who sits in a seat: nobody yet, a bot, or a person on
-     the host's own device. Bots are not run here; the caller does that. */
-  function setSeat(table, device, seat, change) {
-    if (!isHost(table, device)) refuse('NOT_HOST');
+     the host's own device. Anyone else at the table may only stand a bot in
+     for a seat the game is stuck on (standIn). Bots are not run here; the
+     caller does that. */
+  function setSeat(table, device, seat, change, now) {
+    if (!isHost(table, device) && !standIn(table, device, seat, change, now)) return false;
     if (!isSeat(seat) || !change || typeof change !== 'object') refuse('BAD_REQUEST');
     const s = table.seats[seat];
     const sheet = sheetOf(table);
@@ -237,6 +286,7 @@
       const name = !unnamed ? freeName(table.seats, sheet, seat, change.name) : s.kind === 'bot' ? s.name : botName(table.seats, sheet, seat);
       next = { name, kind: 'bot', owner: null };
     } else if (change.kind === 'here') {
+      makeWay(table, seat, change.name);
       next = { name: freeName(table.seats, sheet, seat, change.name), kind: 'human', owner: table.host };
     } else {
       refuse('BAD_REQUEST', 'A seat is a person here, an open seat or a bot.');
@@ -251,13 +301,13 @@
     else if (next.kind === 'bot' && inPlay(table)) table.pure = false;
     noteSeat(table, seat);
     forget(table);
-    table.version += 1;
+    changed(table, now);
     return true;
   }
 
   /* A device gives up its seats. The seats wait for someone else, or for the
      host to seat a bot. */
-  function leave(table, device) {
+  function leave(table, device, now) {
     if (!isDevice(device)) refuse('BAD_REQUEST');
     if (device === table.host) refuse('BAD_REQUEST', 'The host closes the table instead of leaving it.');
     let left = 0;
@@ -269,7 +319,7 @@
     });
     if (!left) return false;
     forget(table);
-    table.version += 1;
+    changed(table, now);
     return true;
   }
 
@@ -329,7 +379,7 @@
     return atomic(table, () => {
       begin(table, clock(now, table.lastAt));
       dealHand(table, rng);
-      table.version += 1;
+      changed(table, now);
       return true;
     });
   }
@@ -450,7 +500,7 @@
         refuse('BAD_REQUEST', 'Unknown kind of move.');
       }
       if (mid !== null) table.moves[device] = mid;
-      table.version += 1;
+      changed(table, now);
       return true;
     });
   }
@@ -572,7 +622,7 @@
         }
       }
       if (!made) move(table, seat, plainMove(table.game, seat), t);
-      table.version += 1;
+      changed(table, now);
       return true;
     });
   }
@@ -601,11 +651,8 @@
       });
       return { i: ev.i, e: ev.e, n: ev.n, dealer: ev.dealer, hands };
     }
-    if (ev.e === 'nest') {
-      const out = { i: ev.i, e: ev.e, p: ev.p };
-      if (mine[ev.p]) out.cards = ev.cards.slice();
-      return out;
-    }
+    // The nest is turned face up for the whole table before the bidder picks it up.
+    if (ev.e === 'nest') return { i: ev.i, e: ev.e, p: ev.p, cards: ev.cards.slice() };
     if (ev.e === 'trump') {
       const out = { i: ev.i, e: ev.e, p: ev.p, t: ev.t };
       if (mine[ev.p]) out.buried = ev.buried.slice();
@@ -731,7 +778,7 @@
   }
 
   const api = {
-    PROTO, CODE_ALPHABET, BOT_NAMES, TableError, isCode, normName,
+    PROTO, CODE_ALPHABET, BOT_NAMES, STUCK_MS, TableError, isCode, normName,
     create, join, setSeat, leave, start, act, actor, botTurn, botPlan, botCommit, runBots, view, finished,
   };
   if (node) module.exports = api;

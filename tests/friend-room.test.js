@@ -159,7 +159,7 @@ function assertNoLeak(view, table, key, label) {
       lastDeal = k;
       for (const p of Object.keys(ev.hands)) assert.ok(mine[p], `${label}: dealt hand of seat ${p}`);
     }
-    if (ev.e === 'nest') assert.equal('cards' in ev, mine[ev.p], `${label}: the nest`);
+    if (ev.e === 'nest') assert.ok('cards' in ev, `${label}: the nest is shown to the whole table`);
     if (ev.e === 'trump') assert.equal('buried' in ev, mine[ev.p], `${label}: the buried cards`);
   });
 
@@ -171,6 +171,8 @@ function assertNoLeak(view, table, key, label) {
   });
   for (const c of g.nest) hidden.add(c);
   if (g.phase === 'play' && !mine[g.bidder]) for (const c of g.buried) hidden.add(c);
+  // Except the nest, once it has been turned up for everyone: those five may sit face down in the bidder's hand.
+  if (g.nestTaken || g.phase === 'play') for (const c of g.nestOrig) hidden.delete(c);
   // No card this hand's events name may be one of them.
   const named = [];
   view.events.slice(Math.max(lastDeal, 0)).forEach(ev => {
@@ -185,7 +187,9 @@ function assertNoLeak(view, table, key, label) {
     g.hands.forEach((hand, p) => {
       if (!mine[p] && hand.length >= 6) assert.ok(!text.includes(JSON.stringify(hand).slice(1, -1)), `${label}: hand ${p}`);
     });
-    if (g.buried.length && !mine[g.bidder]) assert.ok(!text.includes(JSON.stringify(g.buried).slice(1, -1)), `${label}: buried`);
+    // Unless the bidder buried the nest just as it was turned up, which says nothing.
+    const asTurnedUp = JSON.stringify(g.buried) === JSON.stringify(g.nestOrig);
+    if (g.buried.length && !mine[g.bidder] && !asTurnedUp) assert.ok(!text.includes(JSON.stringify(g.buried).slice(1, -1)), `${label}: buried`);
   }
 }
 
@@ -354,6 +358,45 @@ test('a bot stands in for someone who left, and the game is no longer one for st
   assert.equal(views[HOST].final.seats[3].kind, 'bot');
 });
 
+test('the host\'s phone dies on the host\'s turn: three minutes on, anyone at the table gives that seat to a bot', async () => {
+  const s = await seated(server({ seed: 51 }), 'HABC');
+  await playOut(s, [HOST, ANNA, BEN, CLEO], { seed: 6, until: v => v.phase === 'play' && v.actor === 0 });
+  const stuck = s.table();
+  assert.equal(stuck.changedAt, T0, 'the server tells the table when it changed');
+  const bot = { seat: 0, change: { kind: 'bot' } };
+
+  // Not yet, not by a stranger, not for another seat, and nothing but a bot.
+  s.clock.at = T0 + T.STUCK_MS - 1;
+  await s.refused(409, 'NOT_READY', ANNA, 'seat', Object.assign({ mid: 'p1.1' }, bot));
+  s.clock.at = T0 + T.STUCK_MS;
+  await s.refused(403, 'NOT_SEATED', NOBODY, 'seat', bot);
+  await s.refused(403, 'NOT_HOST', ANNA, 'seat', { seat: 2, change: { kind: 'bot' } });
+  await s.refused(403, 'NOT_HOST', ANNA, 'seat', { seat: 0, change: { kind: 'open' } });
+  await s.refused(403, 'NOT_HOST', ANNA, 'seat', { seat: 0, change: { kind: 'here', name: 'Anna' } });
+  // A read changes nothing at the table, so it does not start the wait again.
+  await s.ok(BEN, 'read');
+
+  // Anna does it. The bot plays the host's card before the answer comes back.
+  const v = await s.ok(ANNA, 'seat', Object.assign({ mid: 'p1.2' }, bot));
+  assert.deepEqual([v.seats[0].kind, v.seats[0].name, v.pure], ['bot', 'Robin', false]);
+  assert.ok(v.seq > stuck.seq, 'the bot has moved');
+  assert.ok(v.actor === -1 || v.seats[v.actor].kind === 'human');
+  assert.equal(s.table().changedAt, T0 + T.STUCK_MS);
+  // Ben asked at the same moment, and Anna's phone asked twice: the seat has its bot, and nothing more happens.
+  const doc = s.store.peek(CODE);
+  assert.equal((await s.ok(BEN, 'seat', Object.assign({ mid: 'q1.1' }, bot))).version, v.version);
+  assert.equal((await s.ok(ANNA, 'seat', Object.assign({ mid: 'p1.2' }, bot))).version, v.version);
+  assert.deepEqual(s.store.peek(CODE), doc);
+
+  // The host is still the host, comes back, and takes the seat back for the rest of the game.
+  const back = await s.ok(HOST, 'seat', { seat: 0, change: { kind: 'here', name: 'Pat' } });
+  assert.deepEqual([back.host, back.seats[0].mine, back.seats[0].name], [true, true, 'Pat']);
+  const { views } = await playOut(s, [HOST, ANNA, BEN, CLEO], { seed: 7 });
+  assert.equal(views[ANNA].phase, 'over');
+  assert.deepEqual([views[ANNA].pure, views[ANNA].final.pure], [false, false], 'a bot played part of it');
+  assert.deepEqual(s.errors, []);
+});
+
 /* ---------- every request, and every way it is refused ---------- */
 
 test('create: a new table, the same phone asking again, and somebody else wanting the code', async () => {
@@ -441,7 +484,6 @@ test('join: open seats, taken seats, names, and asking twice', async () => {
   await s.refused(400, 'BAD_NAME', ANNA, 'join', { seat: 1, name: '   ' });
   await s.refused(400, 'BAD_NAME', ANNA, 'join', { seat: 1, name: 'You' });
   await s.refused(409, 'NAME_TAKEN', ANNA, 'join', { seat: 1, name: 'pat' });
-  await s.refused(409, 'NAME_TAKEN', ANNA, 'join', { seat: 1, name: 'REMY' });
 
   const v = await s.ok(ANNA, 'join', { seat: 1, name: '  Quinn   the  Bold and Long ' });
   assert.deepEqual([v.member, v.host, v.version, v.seats[1].name, v.seats[1].mine], [true, false, 1, 'Quinn the Bold a', true]);
@@ -453,6 +495,18 @@ test('join: open seats, taken seats, names, and asking twice', async () => {
   // One phone may hold two seats.
   const two = await s.ok(ANNA, 'join', { seat: 2, name: 'Rae' });
   assert.deepEqual(two.seats.map(x => x.mine), [false, true, true, false]);
+});
+
+test('join: a bot gives its name up to a person who wants it', async () => {
+  const s = server();
+  const made = await s.ok(HOST, 'create', { seats: seatsOf('H??b') });
+  assert.equal(made.seats[3].name, 'Remy');
+  const v = await s.ok(ANNA, 'join', { seat: 1, name: 'REMY' });
+  assert.equal(v.seats[1].name, 'REMY');
+  assert.equal(v.seats[3].kind, 'bot');
+  assert.notEqual(v.seats[3].name.toLowerCase(), 'remy');
+  const named = v.seats.filter(x => x.name).map(x => x.name.toLowerCase());
+  assert.equal(new Set(named).size, named.length);
 });
 
 test('two phones go for the same seat at the same moment: one gets it, the other is told', async () => {

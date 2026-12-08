@@ -210,13 +210,19 @@ function follow(G, ev, rng) {
     if (p !== 0) assert.deepEqual(G.hands[0], before.hands[0]);
     assert.deepEqual(G.trick[G.trick.length - 1], { p, c: ev.c });
   } else if (ev.e === 'nest') {
-    if (p === 0) {
+    if (ev.cards != null) {
+      // Everyone is shown the nest before it is picked up.
       assert.deepEqual(before.nest, ev.cards, 'the nest holds the five cards about to be picked up');
-      assert.deepEqual(G.hands[0], before.hands[0].concat(ev.cards));
-      same([3]);
+      assert.deepEqual(G.nestOrig, ev.cards);
     } else {
       assert.deepEqual(out.swaps, []);
-      assert.deepEqual(G.hands[p], before.hands[p].concat(before.nest));
+    }
+    const taken = ev.cards != null ? ev.cards : before.nest;
+    if (p === 0) {
+      assert.deepEqual(G.hands[0], before.hands[0].concat(taken));
+      same([3]);
+    } else {
+      assert.deepEqual(G.hands[p], before.hands[p].concat(taken));
       assert.deepEqual(G.hands[0], before.hands[0]);
       same([p - 1, 3]);
     }
@@ -369,7 +375,7 @@ test('seats and teams are turned so the player looking is seat 0 on team 0', () 
   assert.deepEqual(S.rotEntry(entry, 2), { n: 3, dealer: 3, bidder: 0, bid: 95, trump: 3, taken: [120, 40], buriedPts: 20, raw: [120, 60], made: true, delta: [120, 60], totals: [310, -45] });
   assert.deepEqual(S.rotEntry(entry, 3), { n: 3, dealer: 2, bidder: 3, bid: 95, trump: 3, taken: [40, 120], buriedPts: 20, raw: [60, 120], made: true, delta: [60, 120], totals: [-45, 310] });
   assert.equal(JSON.stringify(entry), frozen);
-  assert.deepEqual(Object.keys(S).sort(), ['apply', 'build', 'resolve', 'rot', 'rotEntry', 'unrot']);
+  assert.deepEqual(Object.keys(S).sort(), ['apply', 'build', 'resolve', 'rot', 'rotEntry', 'turnUp', 'unrot']);
 });
 
 /* ---------- Before and around a hand ---------- */
@@ -575,7 +581,7 @@ test('one phone holding two seats builds the right picture for each of them', ()
 
 /* ---------- Particular moments ---------- */
 
-test('the bidder is shown the nest and their own buried cards; everyone else, five face-down cards', () => {
+test('everyone is shown the nest; only the bidder is shown the cards they bury', () => {
   const sim = simOf(started('HABC', 511), 511);
   // Seat order of speaking does not matter here: the first to speak bids and the rest pass.
   const o = { bid: (G, opt) => (G.highBidder < 0 ? 100 : opt.canPass ? null : opt.min) };
@@ -594,18 +600,32 @@ test('the bidder is shown the nest and their own buried cards; everyone else, fi
     const known = before.hands[0].slice();
     const out = S.apply(before, view.events[view.events.length - 1]);
     faithful(before, g, me, true);
+    assert.deepEqual(before.nestOrig, g.nestOrig);
+    // Each of the five either lay in the nest already or was swapped into it from a face-down pile.
+    for (const pair of out.swaps) assert.ok(g.nestOrig.includes(pair[0]) && !g.nestOrig.includes(pair[1]));
+    assert.ok(out.swaps.length <= 5);
     if (me === b) {
-      assert.deepEqual(before.nestOrig, g.nestOrig);
       assert.deepEqual(before.hands[0], known.concat(g.nestOrig), 'the five real cards join the hand');
-      // Each of the five either lay in the nest already or was swapped into it from a face-down pile.
-      for (const pair of out.swaps) assert.ok(g.nestOrig.includes(pair[0]) && !g.nestOrig.includes(pair[1]));
-      assert.ok(out.swaps.length <= 5);
     } else {
-      assert.deepEqual(out.swaps, [], 'nobody else learns a thing');
       assert.deepEqual(before.hands[0], known);
-      assert.equal(before.hands[S.rot(b, me)].length, 18);
+      assert.deepEqual(before.hands[S.rot(b, me)].slice(13), g.nestOrig, 'the five real cards join the bidder\'s hand');
       assert.equal(before.nestOrig.some(c => known.includes(c)), false);
     }
+
+    /* The page turns the nest up first and shows it for a while, then lets the
+       bidder pick it up: the same swaps, all made before anything is seen. */
+    const nestEv = view.events[view.events.length - 1];
+    const shown = S.build(view, me, nestEvent.i);
+    const up = S.turnUp(shown, nestEv.cards);
+    assert.deepEqual(up.swaps, out.swaps);
+    assert.deepEqual([shown.phase, shown.nestTaken, shown.nest], ['nest', false, g.nestOrig], 'the real five lie in the middle');
+    assert.deepEqual(S.apply(shown, nestEv).swaps, [], 'and nothing more is moved when it is picked up');
+    assert.deepEqual(shown, before);
+    // Only a nest still lying there can be turned up, and only with cards nobody has seen elsewhere.
+    assert.throws(() => S.turnUp(shown, nestEv.cards), /no nest lying/);
+    const fresh = S.build(view, me, nestEvent.i);
+    assert.throws(() => S.turnUp(fresh, nestEv.cards.slice(0, 4).concat([fresh.hands[0][0]])), /already in view/);
+    assert.throws(() => S.turnUp(S.build(view, me, nestEvent.i), nestEv.cards.slice(0, 4)), /not a nest/);
   }
 
   step(sim);

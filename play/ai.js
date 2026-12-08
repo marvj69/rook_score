@@ -627,7 +627,8 @@
     if (G.highBidder === (p ^ 2)) {
       const oppsOut = G.passed[(p + 1) & 3] && G.passed[(p + 3) & 3];
       if (oppsOut) return null;
-      return limit >= G.high + 15 ? opt.min : null;
+      // Bidding over a partner who already holds the bid takes it off them; it is done only with a much stronger hand.
+      return limit >= G.high + 30 ? opt.min : null;
     }
     if (opt.min > limit) return null;
     const comfy = floor5(limit - 25);
