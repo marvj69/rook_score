@@ -11,7 +11,7 @@
     "build:ios": "node scripts/build-ios-launch-screens.mjs",
     "build:play": "node scripts/build-play-page.mjs",
     "build:sw": "node scripts/stamp-service-worker.mjs",
-    "test": "node --test tests/app.test.js tests/runtime-performance.test.js tests/stats-engine.test.js tests/stats-ui.test.js tests/training-data.test.mjs tests/timer.test.js tests/play-vs-bots.test.js",
+    "test": "node --test tests/app.test.js tests/runtime-performance.test.js tests/stats-engine.test.js tests/stats-ui.test.js tests/training-data.test.mjs tests/timer.test.js tests/play-vs-bots.test.js tests/friends-table.test.js tests/friends-shadow.test.js tests/friends-link.test.js tests/friends-qr.test.js tests/friends-record.test.js tests/friend-room.test.js tests/friend-room.emulator.test.js",
     "training:normalize:live": "node scripts/export-live-rook-training-data.mjs",
     "training:candidate": "python3 'Logistic Regression Model/run_normalized_candidate.py'",
     "training:replay": "python3 'Logistic Regression Model/run_engine_replay.py'",
@@ -22,5 +22,8 @@
     "postcss": "8.5.14",
     "tailwindcss": "3.4.17",
     "terser": "5.51.2"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^7.11.6"
   }
 }

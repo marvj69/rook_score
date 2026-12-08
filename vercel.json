@@ -8,6 +8,10 @@
     },
     "api/paper-game-photo.js": {
       "maxDuration": 20
+    },
+    "api/friend-room.js": {
+      "maxDuration": 60,
+      "supportsCancellation": true
     }
   },
   "headers": [

@@ -246,7 +246,7 @@ function statsReadSide(rec, side) {
 
 function statsDescribeGame(game, index) {
   // Games against the bots keep their place in the list (other games' indexes must not shift) but are not counted.
-  if (!game || typeof game !== "object" || !Array.isArray(game.rounds) || !game.rounds.length || isBotGame(game)) return null;
+  if (!game || typeof game !== "object" || !Array.isArray(game.rounds) || !game.rounds.length || isUnratedGame(game)) return null;
   const parsedTime = typeof game.timestamp === "number" ? game.timestamp : Date.parse(game.timestamp || "");
   const time = Number.isFinite(parsedTime) ? parsedTime : 0;
   const start = sanitizeTotals(game.startingTotals);

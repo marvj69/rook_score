@@ -15,7 +15,7 @@ const PAGE_PATH = "play.html";
 // Runs in the head, before the first paint: the saved team colors and the web-face wait.
 const HEAD_SCRIPTS = ["faces.js", "theme.js"];
 // Each file builds on the ones before it.
-const BODY_SCRIPTS = ["engine.js", "record.js", "ai.js", "ui.js"];
+const BODY_SCRIPTS = ["engine.js", "record.js", "ai.js", "table.js", "shadow.js", "qr.js", "link.js", "ui.js", "friends.js"];
 
 const read = name => readFile(join(rootDir, "play", name), "utf8");
 

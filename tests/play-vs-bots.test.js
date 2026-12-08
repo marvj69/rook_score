@@ -299,7 +299,7 @@ test('statistics, team records, name suggestions and win odds count games at a t
 
   // A library with no bot games is handed back untouched.
   const plain = [tableGame, laterTableGame];
-  assert.equal(inApp('withoutBotGames')(plain), plain);
+  assert.equal(inApp('withoutUnratedGames')(plain), plain);
   assert.equal(inApp('isBotGame')(tableGame), false);
   assert.equal(inApp('isBotGame')(null), false);
 });
@@ -307,7 +307,7 @@ test('statistics, team records, name suggestions and win odds count games at a t
 test("Home's Play vs. Bots tile tells the story so far", () => {
   resetStorage();
   const describe = inApp('describeBotGames');
-  assert.equal(describe(), 'Solo practice');
+  assert.equal(describe(), 'Friends or bots');
 
   const won = { ...botRecord(61), winner: 'us' };
   const lost = { ...botRecord(62, {}, NOW + 1000), winner: 'dem' };
@@ -330,8 +330,8 @@ test("Home's Play vs. Bots tile tells the story so far", () => {
   resetStorage();
 
   const home = read('index.html');
-  assert.match(home, /<a class="home-tile home-tile--bots" href="play\.html">[\s\S]*?Play vs\. Bots[\s\S]*?id="homeBotsMeta"/);
-  assert.match(home, /<li><a href="play\.html">Play vs\. Bots<\/a><\/li>/);
+  assert.match(home, /<a class="home-tile home-tile--bots" href="play\.html">[\s\S]*?Play Rook[\s\S]*?id="homeBotsMeta"/);
+  assert.match(home, /<li><a href="play\.html">Play Rook<\/a><\/li>/);
   // The tile is styled before the full stylesheet arrives, like the rest of Home.
   assert.match(home.match(/<style id="rook-startup-styles">([\s\S]*?)<\/style>/)[1], /\.home-tile--bots\{/);
 });
@@ -340,7 +340,10 @@ test('the page shares only its own keys and the three settings it reads with the
   const sources = readdirSync(path.join(root, 'play')).filter(file => file.endsWith('.js')).map(file => read(`play/${file}`)).join('\n');
   const keys = new Set([...sources.matchAll(/'((?:localOnly:|custom|rook)[A-Za-z:]+)'/g)].map(match => match[1]));
   assert.deepEqual([...keys].sort(), [
-    'customDemColor', 'customUsColor', 'localOnly:botGame', 'localOnly:botGameOutbox', 'localOnly:botGamePrefs', 'rookMustWinByBid',
+    'customDemColor', 'customUsColor', 'localOnly:botGame', 'localOnly:botGameOutbox', 'localOnly:botGamePrefs',
+    // A table of friends: the game handed to the keeper, and what this device keeps about its tables.
+    'localOnly:friendGameOutbox', 'localOnly:friendsDevice', 'localOnly:friendsFiled', 'localOnly:friendsName',
+    'localOnly:friendsRooms', 'localOnly:friendsSeat', 'localOnly:friendsTable', 'rookMustWinByBid',
   ]);
   for (const key of keys) assert.equal(isRookAppStorageKey(key), true, key);
   assert.match(sources, new RegExp(`KEY_GAME = '${inApp('BOT_GAME_IN_PROGRESS_KEY')}'`));
@@ -361,7 +364,8 @@ test('play.html is built from its sources, stands alone, and ships with the rele
   assert.match(sheets[0], /href="https:\/\/fonts\.googleapis\.com\/[^"]+" media="print" onload=/, 'the web faces never hold the page up');
   assert.match(page, /<a class="home-back" href="\.\/">/);
   assert.match(page, /<link rel="manifest" href="manifest\.json">/);
-  assert.ok(Buffer.byteLength(page) < 110000, `play.html is ${Buffer.byteLength(page)} bytes`);
+  // The table for friends lives on this page too: its rules, the line to the server, the invite code and the lobby.
+  assert.ok(Buffer.byteLength(page) < 180000, `play.html is ${Buffer.byteLength(page)} bytes`);
 
   // The table is laid out for an upright phone. Held sideways it steps aside and says so; the opening screen stays.
   assert.match(page, /<\/div>\s*<section id="upright" class="upright"[^>]*>[\s\S]*?<a class="link" href="\.\/">Back to the score keeper<\/a>\s*<\/section>/);

@@ -840,7 +840,7 @@ function renderReadOnlyGameDetails(game, originalIndex = null) {
       </div>
       ${victoryMethod || (hasWinner && margin) ? `
         <div class="gd-hero__chips">
-          ${buildBotGameChip(game)}
+          ${buildGameModeChip(game)}
           ${victoryMethod ? `<span class="game-chip game-chip--method">${escapeHtmlValue(victoryMethod)}</span>` : ""}
           ${hasWinner && margin ? `<span class="game-chip">Won by ${escapeHtmlValue(String(margin))}</span>` : ""}
         </div>` : ""}

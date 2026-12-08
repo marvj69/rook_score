@@ -659,7 +659,7 @@ h1, h2, h3, p { margin: 0; }
 }
 @keyframes rise { from { transform: translateY(40px); opacity: 0; } }
 .panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
-.panel h2 { font: 900 44px/.92 var(--display); letter-spacing: .005em; text-wrap: balance; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
+.panel h2 { min-width: 0; overflow-wrap: anywhere; font: 900 44px/.92 var(--display); letter-spacing: .005em; text-wrap: balance; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
 .panel h3 { font: 900 22px/1 var(--display); letter-spacing: .01em; margin: 18px 0 6px; color: var(--text-strong); }
 .panel p { max-width: 60ch; color: rgba(203, 213, 225, .9); }
 .panel p + p { margin-top: 8px; }
@@ -693,6 +693,8 @@ h1, h2, h3, p { margin: 0; }
 .pad thead th.we, .pad thead th.they { color: color-mix(in srgb, var(--team-text) 70%, #fff); }
 .pad td.big { font: 900 30px/.9 var(--display); color: color-mix(in srgb, var(--team-text, #fff) 70%, #fff); }
 .pad tr.total td { border-bottom: 0; padding-top: 10px; }
+.pad td { overflow-wrap: anywhere; }
+.pad thead th.nms span { display: block; max-width: 6.5em; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.25; }
 .pad .neg { color: #fca5a5; }
 .pad .dot { display: inline-block; width: 12px; height: 12px; border-radius: 4px; background: var(--c); vertical-align: -1px; margin-right: 6px; box-shadow: 0 0 0 1.5px var(--paper); }
 .pad small { display: block; font: 400 12px/1.2 var(--body); color: var(--faint); }
@@ -713,6 +715,68 @@ h1, h2, h3, p { margin: 0; }
 .rules p { margin-top: 6px; }
 .rules .pts { display: grid; grid-template-columns: repeat(5, auto); justify-content: start; gap: 6px 14px; margin: 8px 0 2px; font: 700 14px/1.2 var(--body); color: var(--muted); }
 .rules .pts b { font: 900 26px/.9 var(--display); display: block; color: #fff; }
+
+/* ---------- Friends tables ---------- */
+
+/* A shared phone changing hands: nothing of the table shows through. */
+.sheet.cover { background: var(--app-background-color); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* Solid from its first frame: a cover that fades in shows the next hand through it. */
+.sheet.cover, .sheet.cover .panel { animation: none; }
+.sheet.cover .panel:focus { outline: none; }
+/* Not ready yet: dull, with its words still plain to read. */
+.sheet.cover .btn:disabled { opacity: 1; filter: grayscale(.75) brightness(.7); }
+#app.deaf { pointer-events: none; }
+#app.nesting .net { padding: 4px 10px 3px; }
+/* Names at a friends table are as long as people make them. The scores keep their width; the name in the middle gives way. */
+#app.friends #hud { grid-template-columns: 40px minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr) 40px; }
+#app.friends .contract { min-width: 0; max-width: 100%; overflow: hidden; }
+#app.friends .contract span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The line to the table is down. In the corner beside the partner's name, where no seat, chip or card sits. */
+.net { position: absolute; right: 5px; top: var(--net-top, 46px); z-index: 80; padding: 7px 12px 6px; border-radius: 999px; background: rgba(4, 8, 26, .88); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--gold) 55%, transparent); color: #fcd34d; font: 700 13px/1 var(--body); white-space: nowrap; pointer-events: none; }
+.net[hidden] { display: none; }
+/* Shown over the sheets too, since a button that waits on the table has this for its reason: in the strip a
+   sheet always leaves above itself, clear of its close button. */
+#app.sheeted .net { position: fixed; top: calc(5px + env(safe-area-inset-top)); right: auto; left: 50%; transform: translateX(-50%); }
+#app.friends .panel { max-height: calc(94% - env(safe-area-inset-top)); }
+/* Four names in a headline. */
+.panel h2 .verdict.by { font-size: 30px; line-height: 1; padding: 7px 12px 5px; }
+.actions + .pad { margin-top: 22px; }
+#app.friends .trick-view .slot > span { max-width: 9em; overflow-wrap: anywhere; text-align: center; line-height: 1.15; }
+.panel p.await { max-width: none; text-align: center; font: 700 15px/1.35 var(--body); color: var(--muted); }
+.panel p.fine { font: 400 14px/1.4 var(--body); color: var(--muted); margin-top: 12px; }
+.panel p.err { font: 700 14px/1.35 var(--body); color: #fca5a5; margin-top: 10px; }
+.panel p.err:empty { display: none; }
+
+.entry { display: block; margin-top: 12px; font: 700 14px/1.2 var(--body); color: var(--muted); }
+.entry input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border-radius: 14px; border: 1.5px solid var(--glass-border-strong); background: rgba(4, 8, 26, .5); color: #fff; font: 700 18px/1 var(--body); -webkit-user-select: text; user-select: text; -webkit-appearance: none; appearance: none; }
+.entry input::placeholder { color: rgba(148, 163, 184, .6); font-weight: 400; }
+.entry input:focus { outline: 3px solid var(--primary-color); outline-offset: 1px; }
+.entry input.code { height: 66px; text-align: center; text-transform: uppercase; letter-spacing: .28em; padding-left: calc(14px + .28em); font: 900 32px/1 var(--display); }
+/* Who sits in a seat: a friend on a phone of their own, someone on this phone, or a bot. */
+.seat-set { margin-top: 14px; }
+.seat-set > b { font: 700 15px/1.2 var(--body); color: var(--text); }
+.seat-set > b small { margin-left: 6px; font: 400 13px/1.2 var(--body); color: var(--faint); }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 6px; padding: 4px; border-radius: 14px; background: rgba(4, 8, 26, .5); box-shadow: inset 0 0 0 1.5px var(--glass-border-soft); }
+/* A button that ends something for good. */
+.btn.warn { color: #fecaca; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--danger-action) 70%, transparent); }
+.seg button { min-height: 44px; border-radius: 10px; font: 700 14px/1.1 var(--body); color: var(--muted); }
+.seg button[aria-checked="true"] { background: var(--primary-color); color: var(--primary-ink); text-shadow: var(--primary-ink-shadow); box-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
+.seat-set .entry { margin-top: 6px; }
+.seat-set .entry[hidden] { display: none; }
+
+.invite { display: flex; align-items: center; gap: 14px; margin: 2px 0 4px; }
+.invite .qr { flex: none; width: 128px; height: 128px; border-radius: 12px; overflow: hidden; background: #fff; }
+.invite .qr svg { display: block; width: 100%; height: 100%; }
+.invite .code { font: 900 40px/1 var(--display); letter-spacing: .06em; color: #fff; -webkit-user-select: all; user-select: all; }
+.invite p { font: 400 13px/1.35 var(--body); margin-top: 4px; }
+.invite .btn { margin-top: 10px; min-height: 44px; padding: 0 16px; font-size: 15px; }
+.team { margin: 14px 0 0; font: 700 13px/1 var(--body); color: color-mix(in srgb, var(--team-text) 70%, #fff); }
+.row.place { min-height: 54px; padding: 9px 0; }
+.row.place .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row.place.empty .who { color: var(--muted); }
+.row.place .go { font: 700 13px/1 var(--body); }
+.pill { flex: none; padding: 6px 10px 5px; border-radius: 999px; background: var(--surface); font: 700 12px/1 var(--body); color: var(--muted); }
+.pill.act { background: var(--primary-color); color: var(--primary-ink); }
 
 /* ---------- Opening screen ---------- */
 

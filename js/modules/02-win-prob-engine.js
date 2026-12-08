@@ -881,7 +881,7 @@ function ensureProbabilityPersonalizationForGames(historicalGames, model = getAc
 
 // Callers may pass the whole saved list; games against the bots never train the odds.
 function refreshProbabilityPersonalizationFromSavedGames(savedGames = getRatedGames(), options = {}) {
-  return ensureProbabilityPersonalizationForGames(withoutBotGames(savedGames), getActiveRuntimeModel(), options);
+  return ensureProbabilityPersonalizationForGames(withoutUnratedGames(savedGames), getActiveRuntimeModel(), options);
 }
 
 function scheduleProbabilityPersonalizationRefresh(savedGames = getRatedGames(), options = {}) {

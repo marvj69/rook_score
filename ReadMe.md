@@ -19,6 +19,7 @@
     *   **View Game Details:** Review full round-by-round history, duration, and winner for saved games.
     *   **Freezer Games:** Pause an ongoing game to "freeze" it and resume later.
     *   **Resume Paper Games:** Jump into an in-progress paper score sheet by entering current scores and player names. With Experimental Features enabled, take or choose a photo of an `Us | Bid | Dem` sheet to fill the current scores from its bottom completed row.
+*   **Play with Friends:** The same card table for up to four people, from **Play Rook → Play with friends**. Each seat is a friend on a phone of their own, someone sharing your phone, or a bot. Friends on their own phones join with a six-character code, a link, or the QR code on your screen, in the same room or miles apart, on Wi-Fi or mobile data. A table where everyone shares one phone (with or without bots) needs no connection at all: pass the phone round on each turn. A finished game is saved to the Game Library on every phone that was at the table. Only the same four people playing from the first deal to the end count in statistics. A human replacement earns a "substitution" badge. Any game involving a bot earns a "vs bots" badge. Both stay in the library and out of statistics.
 *   **Play vs. Bots:** A side table for when there is no one to play with: you and a computer partner against two computer opponents, from the Home screen or the menu. Finished games are saved to the Game Library with a "vs bots" badge and left out of statistics, team records, and win odds, which stay about games played in person.
 *   **Cloud Synchronization (Firebase):**
     *   Sign in with Google to securely back up your game data (active game, saved games, freezer games, settings) to the cloud.
@@ -111,6 +112,10 @@ The statistics code is a separate bundle (`js/stats.bundle.js` and `css/stats.cs
 Simply open the `index.html` file in your web browser, or deploy it to a web server.
 For the best experience, access the live deployed version.
 
+### Online friends tables
+
+A table with a friend on another phone is kept by the Vercel function at `/api/friend-room` (`api/friend-room.js`, `lib/friend-rooms.js`), which holds the deck and every hand in the Firestore collection `friendRooms` of the project named by `FIREBASE_PROJECT_ID`. The function needs server credentials: set `FRIEND_ROOM_CREDENTIALS` to the JSON key of a Google service account with the "Cloud Datastore User" role (see `.env.example`), or supply Application Default Credentials. Without them the function answers `503 NOT_CONFIGURED`, the page says online tables are not switched on, and tables on one phone keep working. `firestore.rules` grants clients nothing on `friendRooms`, so only the function can read or write it; keep it that way. A table is dropped after seven days without a move, and one the host closes is kept (closed to play) until then if it holds a finished game, so a phone that missed the ending can still collect it; add a Firestore TTL policy on `friendRooms.expiresAt` so expired documents are removed. The GitHub Pages copy of the site calls the Vercel deployment for online tables.
+
 ### Installation (as a PWA)
 Most modern browsers (Chrome, Edge, Safari on iOS) will allow you to "install" the web app to your home screen or desktop:
 
@@ -170,7 +175,8 @@ Accessible via the hamburger icon (☰) in the top-left:
 *   **Settings:** Opens the settings modal (see "Settings & Customization" below).
 *   **About:** Shows information about the app, features, and a bug report option.
 *   **Statistics:** Opens the Statistics sheet (see "Statistics" below).
-*   **Play vs. Bots:** Opens the card table (`play.html`) for a game against the computer. Its "Score keeper" link comes back here.
+*   **Play Rook:** Opens the card table (`play.html`), for a game against the computer or with friends. Its "Score keeper" link comes back here.
+*   **Play with friends:** On the card table's opening screen (`play.html`), next to solo play. Start a table, join one with a code, or go back to a table you were at.
 *   **Sign in/out with Google:** Manages Firebase cloud synchronization.
 
 ### Key Modals
@@ -235,6 +241,8 @@ Run `npm ci`, `npm run build`, and `npm test` before publishing. The build minif
 The files that make up the deployed site are listed once in `scripts/static-site-files.cjs`. `scripts/stage-static-site.mjs` copies exactly those files into an output directory: Vercel runs it as the build command and serves only `public/`, and the GitHub Pages workflow runs it to build the Pages artifact. Everything else in the repository (tests, source modules, training data, Firestore rules, scripts) is never published.
 
 Play vs. Bots is one self-contained page, `play.html`, built by `npm run build:play` from the sources in `play/` (rules in `engine.js`, the computer players in `ai.js`, the table in `ui.js` and `style.css`); commit it with the source changes like the other generated files. The game ends by the score keeper's own rule (500 points, won on a made bid or by setting the other team, honoring "Must win by making bid") and uses the team colors from Settings. It never writes saved games itself: a finished game is left under the device-only key `localOnly:botGameOutbox`, and the score keeper files it into `savedGames` the next time it opens, marked `mode: "bots"`, so it syncs, backs up, and deletes like any other game. Everything that learns from past games reads them through `getRatedGames()`, which leaves bot games out.
+
+Playing with friends is the same page. One referee, `play/table.js`, runs every table: on the phone itself when all the seats are on it (`localOnly:friendsTable`), or inside `/api/friend-room` when any seat is on another phone. Each device is sent only what its own seats may see, and `play/shadow.js` turns that into the picture `ui.js` draws; `play/link.js` is the line between them (long-polling, retries, re-sync), `play/friends.js` the setup, join and seats screens, `play/qr.js` the invite code. A finished game is left under `localOnly:friendGameOutbox` by every device seated when it ended (a phone that was out of reach then collects it the next time the page opens, from the table or from what a closed table still owes it), as one identical record with the table's own id (`friends-<table>-<game number>`), so an account signed in on several of those phones keeps a single game. The record carries `source: "friends"`, with `mode: "bots"` if any bot sat down during play or `mode: "substitutions"` if a human seat changed hands. A player reclaiming the same seat with the same name and device keeps the game eligible. Each rematch starts with a fresh roster.
 
 The tests exercise both source modules and production bundles, including timer lifecycle, layout scheduling, lazy voice integration, download-size budgets, the service-worker cache stamp, and the Pages offline asset list. Pages rebuilds and verifies the committed assets before deployment.
 

@@ -109,26 +109,33 @@ function getLocalStorage(key, defaultValue = null) {
 // other, and carry mode "bots". They say nothing about real players, so
 // statistics, team records, name suggestions and win odds read the saved
 // games through getRatedGames(), which leaves them out.
+// A game at a table of friends there (source "friends") carries the mode too
+// if a bot sat in any seat at any time. One that four people played from the
+// first deal to the last carries no mode, and counts like a game scored by hand.
 function isBotGame(game) {
   return game?.mode === "bots";
+}
+
+function isUnratedGame(game) {
+  return isBotGame(game) || game?.mode === "substitutions";
 }
 
 const RATED_GAMES_CACHE = new WeakMap();
 // Hands back the same array when it holds no bot games, so nothing changes for
 // a library without them. Otherwise one filtered copy is kept per list (the
 // win-odds caches are keyed on the array) until the list grows or shrinks.
-function withoutBotGames(games) {
-  if (!Array.isArray(games) || !games.some(isBotGame)) return games;
+function withoutUnratedGames(games) {
+  if (!Array.isArray(games) || !games.some(isUnratedGame)) return games;
   let rated = RATED_GAMES_CACHE.get(games);
   if (!rated || rated.size !== games.length) {
-    rated = { size: games.length, games: games.filter(game => !isBotGame(game)) };
+    rated = { size: games.length, games: games.filter(game => !isUnratedGame(game)) };
     RATED_GAMES_CACHE.set(games, rated);
   }
   return rated.games;
 }
 
 function getRatedGames() {
-  return withoutBotGames(getLocalStorage("savedGames", []));
+  return withoutUnratedGames(getLocalStorage("savedGames", []));
 }
 
 function isFirebaseInternalStorageKey(key) {
@@ -233,10 +240,18 @@ const GAME_DATA_KEYS = [
 const GAME_DATA_RESET_DEVICE_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}gameDataResetAt`;
 const GAME_DATA_RESET_MARKERS_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}gameDataResetMarkers`;
 const DELETED_GAME_DATA_RECOVERY_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}deletedGameDataRecovery`;
+// The same holds for what play.html keeps about tables of friends: this
+// browser's secret key for the tables it sits at, the list of those tables, and
+// a table being played on this device alone. A backup is a file people pass
+// around, and restoring one must not end a game in progress.
 const DEVICE_BOOKKEEPING_STORAGE_KEYS = new Set([
   GAME_DATA_RESET_DEVICE_KEY,
   GAME_DATA_RESET_MARKERS_KEY,
   DELETED_GAME_DATA_RECOVERY_KEY,
+  "localOnly:friendsDevice",
+  "localOnly:friendsRooms",
+  "localOnly:friendsTable",
+  "localOnly:friendsSeat",
 ]);
 
 function isRookAppStorageKey(key) {

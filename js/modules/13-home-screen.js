@@ -101,27 +101,50 @@ function syncHomeScreenWithGame() {
   renderHomeScreen();
 }
 
-// --- Play vs. Bots ---
+// --- Play vs. Bots, and with friends ---
 // play.html leaves each game finished there in a device-only list (see
 // play/record.js). They are filed here, through the app's own storage path, so
 // they sync, back up and delete like every other saved game.
 const BOT_GAMES_OUTBOX_KEY = "localOnly:botGameOutbox";
 const BOT_GAME_IN_PROGRESS_KEY = "localOnly:botGame";
+// Games at a table of friends wait in their own list. One played by four
+// people carries no mode and counts everywhere a game scored by hand does;
+// with a bot in any seat it carries mode "bots" and stays out of statistics.
+const FRIEND_GAMES_OUTBOX_KEY = "localOnly:friendGameOutbox";
 
-function fileFinishedBotGames() {
-  const waiting = getLocalStorage(BOT_GAMES_OUTBOX_KEY, []);
-  if (!Array.isArray(waiting) || !waiting.length) return;
+// Files the games one list holds that pass its test, each once. True when a game that counts in statistics went in.
+function fileWaitingGames(outboxKey, accepts) {
+  const waiting = getLocalStorage(outboxKey, []);
+  if (!Array.isArray(waiting) || !waiting.length) return false;
   const savedGames = getLocalStorage("savedGames", []);
   const known = new Set(savedGames.map(getStoredGameKey));
   const fresh = waiting.filter(game => {
-    const key = isBotGame(game) && Array.isArray(game.rounds) ? getStoredGameKey(game) : "";
+    const key = accepts(game) && Array.isArray(game.rounds) ? getStoredGameKey(game) : "";
     if (!key || known.has(key)) return false;
     known.add(key);
     return true;
   });
   // A full device leaves them waiting rather than losing them.
-  if (fresh.length && !setLocalStorage("savedGames", [...savedGames, ...fresh])) return;
-  removeLocalStorageKey(BOT_GAMES_OUTBOX_KEY);
+  if (fresh.length && !setLocalStorage("savedGames", [...savedGames, ...fresh])) return false;
+  removeLocalStorageKey(outboxKey);
+  return !fresh.every(isUnratedGame);
+}
+
+function fileFinishedBotGames() {
+  fileWaitingGames(BOT_GAMES_OUTBOX_KEY, isBotGame);
+}
+
+function fileFinishedFriendGames() {
+  const counted = fileWaitingGames(FRIEND_GAMES_OUTBOX_KEY, game => game?.source === "friends"
+    && (game.winner === "us" || game.winner === "dem")
+    && typeof game.id === "string" && game.id.startsWith("friends-") && game.id.length <= 200);
+  if (!counted) return;
+  // What scoring the same game by hand does as it ends and is saved: the teams'
+  // records, and the odds that learn from this library. (Saving has already
+  // cleared the statistics, library and odds caches.) The refresh replaces the
+  // one launch asked for, which was handed the list as it stood before this.
+  recalcTeamsStats();
+  scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
 }
 
 // The line beside "Play vs. Bots": a game waiting there, else the record so far.
@@ -132,10 +155,11 @@ function describeBotGames() {
       && waiting.phase && waiting.phase !== "idle" && waiting.phase !== "over") {
     return `Resume ${waiting.scores[0]} to ${waiting.scores[1]}`;
   }
-  const played = getLocalStorage("savedGames", []).filter(isBotGame);
+  // Solo games only: at a table of friends this device's owner may sit on either side.
+  const played = getLocalStorage("savedGames", []).filter(game => isBotGame(game) && game.source !== "friends");
   return played.length
     ? `Won ${played.filter(game => game.winner === "us").length} of ${played.length}`
-    : "Solo practice";
+    : "Friends or bots";
 }
 
 // Home's "Last game" is the last one scored at a table.
@@ -144,7 +168,7 @@ function getLatestSavedGameEntry() {
   if (!Array.isArray(savedGames) || !savedGames.length) return null;
   let latest = null;
   savedGames.forEach((game, index) => {
-    if (!game || typeof game !== "object" || isBotGame(game)) return;
+    if (!game || typeof game !== "object" || isUnratedGame(game)) return;
     const stamp = game.timestamp || null;
     const time = getLibraryTimestamp(stamp)?.getTime() ?? 0;
     if (!latest || time >= latest.time) latest = { game, index, time, stamp };
@@ -463,13 +487,16 @@ function initializeHomeScreen() {
 
   // The back button can restore this page exactly as it was left, and a second
   // tab never restarts: both look again for games finished on play.html.
-  const collectBotGames = () => {
+  const collectPlayedGames = render => {
     fileFinishedBotGames();
-    renderHomeScreen();
+    fileFinishedFriendGames();
+    if (render) renderHomeScreen();
   };
-  window.addEventListener("pageshow", event => { if (event.persisted) collectBotGames(); });
-  window.addEventListener("storage", event => { if (event.key === BOT_GAMES_OUTBOX_KEY && event.newValue) collectBotGames(); });
-  fileFinishedBotGames();
+  window.addEventListener("pageshow", event => { if (event.persisted) collectPlayedGames(true); });
+  window.addEventListener("storage", event => {
+    if ((event.key === BOT_GAMES_OUTBOX_KEY || event.key === FRIEND_GAMES_OUTBOX_KEY) && event.newValue) collectPlayedGames(true);
+  });
+  collectPlayedGames();
 
   if (hasActiveGame()) {
     closeHomeScreen();
