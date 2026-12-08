@@ -791,7 +791,6 @@ h1, h2, h3, p { margin: 0; }
   transition: opacity .35s, transform .45s var(--ease), visibility 0s;
 }
 #home.away { opacity: 0; transform: translateY(-3%); pointer-events: none; visibility: hidden; transition: opacity .35s, transform .45s var(--ease), visibility 0s .45s; }
-/* The way back to the score keeper: a quiet pill in the corner, clear of the wordmark. */
 .home-back {
   position: absolute;
   top: calc(8px + env(safe-area-inset-top));
@@ -817,10 +816,6 @@ h1, h2, h3, p { margin: 0; }
 .mark i:nth-child(2) { background: var(--yellow); }
 .mark i:nth-child(3) { background: var(--green); }
 .mark i:nth-child(4) { background: var(--black); }
-.wordmark { font: 900 clamp(76px, 27vw, 132px)/.82 var(--display); letter-spacing: -.005em; color: #fff; text-shadow: 0 4px 0 rgba(0, 0, 0, .2), 0 6px 20px rgba(0, 0, 0, .3); }
-.home-sub { margin-top: 16px; max-width: 26ch; font: 400 17px/1.35 var(--body); color: rgba(226, 232, 240, .86); }
-/* The cards and the buttons travel together: under the name on an upright phone, beside it on one held sideways. */
-.home-side { display: contents; }
 .hero { position: relative; flex: 1; min-height: 150px; --cw: clamp(86px, 29vw, 128px); }
 /* The fan is cut to the room it is given, so on a short screen it never lies across the words around it. */
 @supports (width: 1cqh) {
@@ -841,12 +836,9 @@ h1, h2, h3, p { margin: 0; }
 .home-links { display: flex; justify-content: space-between; align-items: center; }
 
 @media (max-height: 640px) {
-  .wordmark { font-size: clamp(60px, 20vw, 96px); }
-  .home-sub { font-size: 15px; margin-top: 10px; }
   .score b { font-size: 26px; }
 }
-/* A phone held sideways: the name on the left, the cards and the buttons on the right.
-   This screen alone steps outside the table's column, so both halves have room. */
+/* In landscape the cards sit beside the play options. */
 @media (orientation: landscape) and (max-height: 540px) {
   #home {
     --home-w: min(100vw - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px), 680px);
@@ -856,20 +848,17 @@ h1, h2, h3, p { margin: 0; }
     margin-left: calc(var(--home-w) / -2);
     display: grid;
     grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
     column-gap: 20px;
     padding-top: calc(16px + env(safe-area-inset-top));
     padding-bottom: calc(14px + env(safe-area-inset-bottom));
   }
   .mark { grid-column: 1; grid-row: 1; }
-  .wordmark { grid-column: 1; grid-row: 2; font-size: clamp(44px, min(19vh, 10.5vw), 78px); }
-  .home-sub { grid-column: 1; grid-row: 3; font-size: 14px; margin-top: 10px; }
-  .home-side { grid-column: 2; grid-row: 1 / -1; display: flex; flex-direction: column; min-height: 0; }
-  .hero { min-height: 0; margin-top: 30px; }
-  .home-foot { gap: 10px; }
-  @supports not (width: 1cqh) {
-    .hero .card { display: none; }
+  .hero { grid-column: 1; grid-row: 2; min-height: 0; --cw: min(12vw, 26vh, 88px); }
+  @supports (width: 1cqw) {
+    .hero { --cw: min(33cqw, 44cqh); }
   }
+  .home-foot { grid-column: 2; grid-row: 2; align-self: center; gap: 10px; }
 }
 /* The table is laid out for an upright phone: held sideways there is no room to name trump and bury cards.
    So the table steps aside and says so; the opening screen above still works both ways. */
@@ -890,7 +879,6 @@ h1, h2, h3, p { margin: 0; }
   .upright svg { width: 76px; height: 57px; margin-bottom: 4px; color: rgba(226, 232, 240, .92); }
   .upright .was { stroke-dasharray: 3 5; opacity: .5; }
   .upright h2 { font: 900 34px/1 var(--display); letter-spacing: .01em; color: #fff; text-shadow: 0 3px 0 rgba(0, 0, 0, .2); }
-  .upright p { max-width: 34ch; color: rgba(203, 213, 225, .9); }
 }
 /* Short screens: the bid panel drops its big numeral (the button already says the amount) so the table stays in view. */
 @media (max-height: 700px) {

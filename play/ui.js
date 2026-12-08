@@ -731,8 +731,8 @@
       ? (o.again ? '<button class="btn primary wide" id="over-again">Play again</button><button class="btn wide" id="over-seats">' + esc(o.seatsTitle) + '</button>' : '<p class="await">' + o.note + '</p>') + '<button class="btn wide" id="over-leave">Leave the table</button>'
       : '<button class="btn primary wide" id="over-again">Play again</button><a class="btn wide" href="' + KEEPER + '">Back to the score keeper</a>') + '</div>';
     const html = '<div class="panel-head"><h2><span class="verdict ' + (won ? 'win' : 'bad') + (byName ? ' by' : '') + '">' + (byName ? pair(G.winner) + ' win' : won ? 'You win' : 'They win') + '</span></h2></div>' +
-      '<p class="lede">' + pair(G.winner) + ' win it ' + num(a) + ' to ' + num(b) + ' after ' + G.log.length + (G.log.length === 1 ? ' hand. ' : ' hands. ') + s.lede + ' ' + (ENDINGS[G.how] || '') + '</p>' +
-      '<p class="kept' + ((o ? o.kept.ok : kept) ? '' : ' not') + '">' + (o ? esc(o.kept.text) : kept ? 'Saved with your games in the score keeper.' : 'This device is out of room, so the game is not in the score keeper yet. It will go there the next time you open this page.') + '</p>' +
+      '<p class="lede">Final score ' + num(a) + ' to ' + num(b) + ' after ' + G.log.length + (G.log.length === 1 ? ' hand. ' : ' hands. ') + s.lede + ' ' + (ENDINGS[G.how] || '') + '</p>' +
+      '<p class="kept' + ((o ? o.kept.ok : kept) ? '' : ' not') + '">' + (o ? esc(o.kept.text) : kept ? 'Saved to your Game Library.' : 'Couldn’t save the result. Check your phone’s storage and reopen the game to try again.') + '</p>' +
       (o ? acts + padHtml(G.log) : padHtml(G.log) + acts);
     const sh = openSheet(html, { sticky: true, tone: won ? 'gold' : 'danger' });
     const again = $('#over-again', sh.el);
@@ -771,15 +771,15 @@
   const rulesHtml = () =>
     '<div class="rules">' +
     '<h3>The deck</h3><p>57 cards: 1 to 14 in red, yellow, green and black, plus the Bird. In every color the 14 is the highest card and the 1 is the lowest.</p>' +
-    '<h3>Points</h3><p>Every hand holds 180 points. Cards that score carry a small round badge.</p>' +
+    '<h3>Points</h3><p>Each hand is worth 180 points. Point cards have a round badge.</p>' +
     '<div class="pts"><div><b>15</b>each 1</div><div><b>10</b>each 14</div><div><b>10</b>each 10</div><div><b>5</b>each 5</div><div><b>20</b>the Bird</div></div>' +
     '<h3>Teams and the deal</h3><p>' + nm(0) + ' and ' + nm(2) + ' play against ' + nm(1) + ' and ' + nm(3) + '. Each player gets 13 cards and 5 go face down in the nest. The deal moves one seat to the left each hand.</p>' +
     '<h3>Bidding</h3><p>The player to the dealer’s left starts. A bid is the number of points your team promises to take, from 5 to 180 in steps of 5. Bid more than the last bid or pass. Once you pass you are out for the hand. The auction ends when three players have passed. If the first three pass without a bid, the fourth has to bid.</p>' +
-    '<h3>The nest and trump</h3><p>The high bidder picks up the nest, names a trump color, then buries five cards face down.</p><p>Point cards cannot be buried unless there is nothing else to bury. If it comes to that, trump point cards go before point cards of other colors, and the points buried go to the other team.</p>' +
+    '<h3>The nest and trump</h3><p>The high bidder picks up the nest, names a trump color, then buries five cards face down.</p><p>Bury cards without points first. If you have to bury point cards, bury trump point cards before other point cards. The other team gets any points you bury.</p>' +
     '<h3>The Bird</h3><p>The Bird belongs to the trump color and is its lowest card, below the 1.</p>' +
-    '<h3>Playing</h3><p>The bidder leads the first trick. Play a card of the color that was led if you have one. If the Bird is led, trump was led. With no card of the led color you may play anything.</p><p>The highest trump wins the trick. If no trump was played, the highest card of the led color wins. The winner leads the next trick.</p>' +
+    '<h3>Playing</h3><p>The bidder leads the first trick. Follow the color of the first card if you can. If someone leads the Bird, follow trump. If you can’t follow suit, play any card.</p><p>The highest trump wins the trick. If no one plays trump, the highest card of the color led wins. The winner leads next.</p>' +
     '<h3>Scoring</h3><p>If the bidding team takes at least its bid, both teams score the points they took. If it falls short, it loses the amount of the bid and the other team still scores what it took.</p>' +
-    '<h3>Winning</h3><p>Games run to ' + TARGET + ' and end the way your score keeper ends them. A team with ' + TARGET + ' or more wins when it makes a bid of its own. Points taken on the other team’s bid still count, but they cannot end the game.</p>' +
+    '<h3>Winning</h3><p>You win when you make your bid and finish the hand with at least ' + TARGET + ' points. You can still earn points when the other team makes its bid.</p>' +
     '<p>A team with ' + TARGET + ' or more also wins when the other team bids and goes set, unless “Must win by making bid” is on in the score keeper’s settings. A lead of 1,000 ends the game at once.</p>' +
     '</div>';
 
@@ -795,11 +795,11 @@
   function showMenu() {
     const sw = (id, on, title, note) => '<div class="row"><span id="' + id + '-l">' + title + '<small>' + note + '</small></span><button class="switch" role="switch" id="' + id + '" aria-labelledby="' + id + '-l" aria-checked="' + on + '"></button></div>';
     const sh = openSheet(headHtml('Menu') +
-      sw('sw-confirm', prefs.confirm, 'Tap twice to play a card', 'The first tap lifts the card, the second plays it.') +
-      sw('sw-fast', prefs.fast, 'Fast play', 'Shorter pauses and quicker cards.') +
+      sw('sw-confirm', prefs.confirm, 'Tap twice to play a card', 'Tap once to select a card and again to play it.') +
+      sw('sw-fast', prefs.fast, 'Fast play', 'Shorter pauses between plays.') +
       sw('sw-sound', prefs.sound, 'Sound', 'Soft card and bid sounds.') +
       (F ? '<button class="row" id="mn-table"><span>' + esc(F.hooks.menu().title) + '<small>' + esc(F.hooks.menu().note) + '</small></span><span class="go">' + CHEVRON + '</span></button>' : '') +
-      '<a class="row" href="' + KEEPER + '"><span>Score keeper<small>' + (F ? 'This table stays open. Come back any time.' : 'This game is kept for you. Pick it up any time.') + '</small></span><span class="go">' + CHEVRON + '</span></a>' +
+      '<a class="row" href="' + KEEPER + '"><span>Score keeper<small>' + (F ? 'Leave the table open.' : 'Resume this game later.') + '</small></span><span class="go">' + CHEVRON + '</span></a>' +
       '<div class="actions"><button class="btn wide" id="mn-rules">How to play</button><button class="btn wide" id="mn-scores">Scores</button>' +
       '<button class="btn wide" id="mn-new">' + (F ? 'Leave the table' : 'Start a new game') + '</button><button class="btn primary wide" data-close>Back to the table</button></div>');
     const bind = (id, key) => {
@@ -824,7 +824,7 @@
         F.hooks.leave();
         return;
       }
-      const c = openSheet('<div class="panel-head"><h2>Start over?</h2></div><p class="lede">This game stands at ' + G.scores[0] + ' to ' + G.scores[1] + '. Starting a new one throws it away.</p>' +
+      const c = openSheet('<div class="panel-head"><h2>Start over?</h2></div><p class="lede">The score is ' + G.scores[0] + ' to ' + G.scores[1] + '. Starting over will erase this game.</p>' +
         '<div class="actions"><button class="btn primary wide" id="cf-yes">Start a new game</button><button class="btn wide" data-close>Keep playing</button></div>', { center: true, tone: 'danger acts' });
       $('#cf-yes', c.el).addEventListener('click', () => { c.close(); goHome(); });
     });
@@ -861,7 +861,7 @@
     const o = E.bidOptions(G);
     const info = $('#bid-info');
     if (G.mustBid) info.textContent = 'Everyone else passed, so the nest is yours. Name your bid.';
-    else if (!o.canBid) info.textContent = NAMES[G.highBidder] + ' bid 180, the most there is. You can only pass.';
+    else if (!o.canBid) info.textContent = NAMES[G.highBidder] + ' bid the maximum of 180. You can only pass.';
     else if (G.highBidder < 0) info.textContent = 'No bids yet. Open with any amount, or pass.';
     else info.textContent = NAMES[G.highBidder] + (G.highBidder === 2 ? ', your partner,' : '') + ' has the bid at ' + G.high + '.';
     const r = $('#bid-ruler');
@@ -921,8 +921,8 @@
     const n = ui.bury.length;
     document.querySelectorAll('.trump-opt').forEach(b => b.setAttribute('aria-checked', Number(b.dataset.suit) === ui.trump));
     const note = $('#bury-note');
-    if (plan.forced) note.textContent = 'You hold fewer than five cards without points, so point cards have to go. Their points count for the other team.';
-    else note.textContent = 'Tap a card to send it to the nest. Point cards stay with you.';
+    if (plan.forced) note.textContent = 'You have fewer than five cards without points. The other team gets any points you bury.';
+    else note.textContent = 'Tap five cards without points.';
     const btn = $('#btn-bury');
     const ready = ui.trump >= 0 && E.discardLegal(G.hands[0], ui.trump, ui.bury);
     btn.disabled = !ready;
@@ -947,7 +947,7 @@
     if (i >= 0) {
       if (plan.locked.indexOf(c) >= 0) {
         setHint('');
-        $('#bury-note').textContent = 'That card has to go. You have nothing else without points.';
+        $('#bury-note').textContent = 'That card must stay in the nest.';
         shake(c);
         return;
       }
@@ -1249,9 +1249,9 @@
   let resumable = null;
   function syncHome(saved) {
     resumable = saved;
-    $('#btn-start').textContent = saved ? 'Resume solo game' : 'Play solo vs. bots';
+    $('#btn-start').textContent = saved ? 'Resume solo game' : 'Play against bots';
     $('#btn-fresh').hidden = !saved;
-    $('#home-note').textContent = saved ? 'A game is waiting at ' + num(saved.scores[0]) + ' to ' + num(saved.scores[1]) + '.' : '';
+    $('#home-note').textContent = saved ? 'Solo game · ' + num(saved.scores[0]) + ' to ' + num(saved.scores[1]) : '';
   }
 
 
@@ -1392,8 +1392,8 @@
     const seats = last.final.seats;
     const w = last.winner;
     const kept = F.hooks.kept(last);
-    openSheet('<div class="panel-head"><h2>The last game is over</h2></div>' +
-      '<p class="lede">' + esc(seats[w].name) + ' and ' + esc(seats[w + 2].name) + ' won it ' + num(last.scores[w]) + ' to ' + num(last.scores[1 - w]) + '. The next game has begun.</p>' +
+    openSheet('<div class="panel-head"><h2>Last game</h2></div>' +
+      '<p class="lede">' + esc(seats[w].name) + ' and ' + esc(seats[w + 2].name) + ' won ' + num(last.scores[w]) + ' to ' + num(last.scores[1 - w]) + '. The next game has started.</p>' +
       '<p class="kept' + (kept.ok ? '' : ' not') + '">' + esc(kept.text) + '</p>' +
       '<div class="actions"><button class="btn primary wide" data-close>OK</button></div>', { center: true });
   }
@@ -1419,7 +1419,7 @@
     const who = esc(F.names[abs]);
     const old = F.veil;
     const sh = openSheet('<div class="panel-head"><h2>Pass the phone to ' + who + '</h2></div>' +
-      '<p class="lede">Everyone else looks away. The next screen shows ' + who + '’s cards.</p>' +
+      '<p class="lede">Tap below when you’re ready to see your hand.</p>' +
       '<div class="actions"><button class="btn primary wide" id="cv-go" disabled>I’m ' + who + '</button></div>', { sticky: true, center: true, cover: true, focus: false });
     F.veil = sh;
     if (old) old.close();
@@ -1687,7 +1687,7 @@
     if (ours) return takeTurn();
     render();
     const seat = abs < 0 ? null : v.seats[abs];
-    setHint(!seat || seat.kind === 'bot' ? '' : seat.open ? 'That seat is empty. Waiting for a player to take it.' : 'Waiting for ' + NAMES[a] + '.');
+    setHint(!seat || seat.kind === 'bot' ? '' : seat.open ? 'Waiting for someone to fill the open seat.' : 'Waiting for ' + NAMES[a] + '.');
     return news();
   }
 

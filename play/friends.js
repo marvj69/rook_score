@@ -30,6 +30,8 @@
   const KEY_SEAT = 'localOnly:friendsSeat'; // the table this device is sitting at now
   const KEY_TABLE = 'localOnly:friendsTable'; // the table kept on this phone (play/link.js owns it)
   const FILED_MAX = 50;
+  const RATED_NOTE = 'If the same four people play the whole game, it counts toward stats.';
+  const BOT_NOTE = 'Games with bots go in your library and don’t count toward stats.';
   // Coming back within this long goes straight to the table. After that the opening screen comes first.
   const SEAT_MS = 12 * 3600000;
   const DAY_MS = 24 * 3600000;
@@ -49,11 +51,11 @@
   let lastKinds = { 1: 'open', 2: 'open', 3: 'open' };
 
   const WHY = {
-    NOT_CONFIGURED: 'Tables for friends on other phones are not switched on yet. A table on this phone alone still works.',
-    OFFLINE: 'The table could not be reached. Check the connection and try again.',
-    UNAVAILABLE: 'The table could not be reached. Check the connection and try again.',
-    RATE_LIMITED: 'Too many tables from this connection just now. Try again in a few minutes.',
-    UPDATE: 'This page is out of date. Close it, open it again and try once more.',
+    NOT_CONFIGURED: 'Online play is unavailable. You can still share one phone.',
+    OFFLINE: 'Check your internet connection and try again.',
+    UNAVAILABLE: 'Can’t reach the table. Try again in a moment.',
+    RATE_LIMITED: 'Too many requests. Try again in a few minutes.',
+    UPDATE: 'Reopen the game to load the latest version.',
     ORIGIN_NOT_ALLOWED: 'Tables cannot be reached from this address.',
   };
   const why = e => (e && WHY[e.code]) || (e && e.message) || 'Something went wrong. Try again.';
@@ -137,12 +139,12 @@
       try {
         const names = v.final.seats;
         const w = v.winner;
-        text = names[w].name + ' and ' + names[w + 2].name + ' won it ' + pts(v.scores[w]) + ' to ' + pts(v.scores[1 - w]) + '. ' + kept(v).text;
+        text = names[w].name + ' and ' + names[w + 2].name + ' won ' + pts(v.scores[w]) + ' to ' + pts(v.scores[1 - w]) + '. ' + kept(v).text;
       } catch (e) {
         text = '';
       }
     }
-    say(all.length === 1 ? 'How your game ended' : 'Games you finished', text || 'The games you played to the end are in your score keeper.');
+    say(all.length === 1 ? 'Final score' : 'Finished games', text || 'You can find the results in your Game Library.');
   }
 
   function tend(v) {
@@ -189,11 +191,11 @@
   function kept(v) {
     const filed = file(v);
     said(v);
-    if (filed === null) return { ok: false, text: 'You sat down after this game ended, so it is not in your score keeper.' };
-    if (!filed) return { ok: false, text: 'This device is out of room, so the game is not in the score keeper yet. It will go there the next time you open this table.' };
+    if (filed === null) return { ok: false, text: 'You joined after the game ended. The result won’t appear in your library.' };
+    if (!filed) return { ok: false, text: 'Couldn’t save the result. Check your phone’s storage and reopen this table to try again.' };
     const pure = v.final ? v.final.pure === true : v.pure === true;
-    if (pure && v.substituted) return { ok: true, text: 'Saved in your score keeper. A player changed during the game, so it stays out of your statistics.' };
-    return { ok: true, text: pure ? 'Saved in your score keeper. Four people played, so it counts in your statistics.' : 'Saved in your score keeper as a game with bots. It stays out of your statistics.' };
+    if (pure && v.substituted) return { ok: true, text: 'Saved to your Game Library. Games with substitutions don’t count toward stats.' };
+    return { ok: true, text: pure ? 'Saved to your Game Library and counted in your stats.' : 'Saved to your Game Library. Games with bots don’t count toward stats.' };
   }
 
   /* ---------- Sitting down and getting up ---------- */
@@ -279,18 +281,16 @@
     // A finished game on this phone alone has nothing left to come back to.
     // One that could not be handed to the keeper is kept, to be tried again.
     if (!net && v.phase === 'over') return file(v) === false ? home() : endTable();
-    const hostSeat = v.seats.filter(s => s.host)[0];
-    const hostName = hostSeat ? hostSeat.name : 'The host';
     let lede;
     let end;
     if (!net) {
-      lede = 'This game is kept on this phone. Step away and pick it up later from Play with friends, or end it now.';
+      lede = 'You can resume this game from Play with friends. Ending it removes it from this phone.';
       end = 'End this game';
     } else if (v.host) {
-      lede = 'The table stays open while you are away, and your seat is kept. Closing the table ends it for everyone.';
+      lede = 'You can come back later. Closing the table ends the game for everyone.';
       end = 'Close the table for everyone';
     } else {
-      lede = 'Step away and your seat is kept for you. Give it up and ' + hostName + ' can seat someone else, or a bot.';
+      lede = 'You can leave and keep your seat. If you give it up, another player or a bot can take over.';
       end = 'Give up my seat';
     }
     const sh = P.openSheet('<div class="panel-head"><h2>Leave the table?</h2></div><p class="lede">' + esc(lede) + '</p>' +
@@ -331,11 +331,11 @@
     // Games held back from other tables are told once this sheet is out of the way, not underneath it.
     home(!net && code === 'ROOM_GONE', true);
     if (code === 'ROOM_GONE' && net && !met) {
-      const sh = say('No table found', 'No table has the code ' + id + '. It may have been closed, or the code mistyped.', '<button class="btn primary wide" id="gn-again">Try another code</button>');
+      const sh = say('No table found', 'There’s no open table with the code ' + id + '. Check the code with your host.', '<button class="btn primary wide" id="gn-again">Try another code</button>');
       $('#gn-again', sh.el).addEventListener('click', () => { sh.close(); joinSheet(); });
     } else if (code === 'ROOM_GONE' && net) {
-      say('The table has closed', 'Whoever set it up closed it, or nobody played at it for a week.' +
-        (kept ? (kept === 1 ? ' The game you finished there is in your score keeper.' : ' The games you finished there are in your score keeper.') : ''));
+      say('Table closed', 'The host closed this table or it expired after a week of inactivity.' +
+        (kept ? ' You can find your results in the Game Library.' : ''));
     } else {
       say('The table cannot be opened', why(error));
     }
@@ -362,12 +362,12 @@
     manage() { showSeats(false); },
     menu() {
       const v = link && link.view;
-      if (v && !v.host) return { title: 'Seats', note: 'Table ' + link.id + '. Who is sitting where.' };
+      if (v && !v.host) return { title: 'Seats', note: 'Table ' + link.id };
       if (link && link.kind === 'net') {
         const open = !!v && v.seats.some(s => s.open);
-        return { title: open ? 'Seats and invites' : 'Seats', note: 'Table ' + link.id + (open ? '. Seat a bot, or invite someone.' : '. Change who sits where.') };
+        return { title: open ? 'Seats and invites' : 'Seats', note: 'Table ' + link.id };
       }
-      return { title: 'Seats', note: 'Swap a player for a bot, or a bot for a player.' };
+      return { title: 'Seats', note: 'Change players or add a bot.' };
     },
   };
 
@@ -405,13 +405,13 @@
     if (net && open) {
       const code = qr(v.id);
       html += '<div class="invite">' + (code ? '<div class="qr">' + code + '</div>' : '') +
-        '<div><div class="code">' + esc(v.id) + '</div><p>Friends scan this, or choose Join a table and type the code.</p>' +
-        '<button class="btn" data-act="share">' + (Date.now() - copiedAt < 2500 ? 'Link copied' : 'Share the link') + '</button></div></div>';
+        '<div><div class="code">' + esc(v.id) + '</div><p>' + (code ? 'Scan the QR code or enter the table code in Join a table.' : 'Enter this code in Join a table.') + '</p>' +
+        '<button class="btn" data-act="share">' + (Date.now() - copiedAt < 2500 ? 'Link copied' : 'Share invite link') + '</button></div></div>';
     }
 
     const row = i => {
       const s = v.seats[i];
-      const note = s.open ? (net ? 'Waiting for a friend' : 'Empty') : s.kind === 'bot' ? 'Bot' : s.mine ? (held > 1 ? 'On this phone' : 'You') : s.host ? (s === hostSeat ? 'Set up the table' : 'On ' + esc(hostName) + '’s phone') : 'On their own phone';
+      const note = s.open ? (net ? 'Waiting for a player' : 'Empty') : s.kind === 'bot' ? 'Bot' : s.mine ? (held > 1 ? 'On this phone' : 'You') : s.host ? (s === hostSeat ? 'Host' : 'On ' + esc(hostName) + '’s phone') : 'On another phone';
       const act = v.host ? 'seat' : s.open ? 'sit' : s.mine && lobby ? 'name' : '';
       const tag = act === 'sit' ? '<span class="pill act">Sit here</span>' : act === 'seat' ? '<span class="pill">Change</span>' : act === 'name' ? '<span class="pill">Rename</span>' : '';
       const inner = '<span class="who">' + (s.open ? 'Open seat' : esc(s.name)) + '<small>' + note + '</small></span>' + tag;
@@ -426,28 +426,27 @@
     html += '<div class="actions">';
     if (lobby) {
       if (v.host) {
-        html += '<p class="await">' + (open ? 'Every seat needs a player or a bot before the cards are dealt.'
-          : people ? 'This game counts if the same four people play to the end.'
-            : 'With a bot at the table the game is saved, but stays out of your statistics.') + '</p>' +
+        html += '<p class="await">' + (open ? 'Invite a friend or add a bot to each open seat before dealing.'
+          : people ? RATED_NOTE : BOT_NOTE) + '</p>' +
           '<button class="btn primary wide" data-act="deal"' + (open ? ' disabled' : '') + '>Deal the cards</button>';
       } else if (held) {
         html += '<p class="await">Waiting for ' + esc(hostName) + ' to deal the cards.</p>';
       } else {
-        html += '<p class="await">' + (open ? 'Pick an open seat to sit down.' : 'Every seat at this table is taken.') + '</p>';
+        if (open) html += '<p class="await">Choose an open seat to join.</p>';
       }
     } else if (v.phase === 'over' && v.host) {
       // The host starts the next game from here too, with or without a seat of their own.
-      html += '<p class="await">' + (open ? 'The game is over. Every seat needs a player or a bot before the next one.' : 'The game is over.') + '</p>' +
-        '<button class="btn primary wide" data-act="again"' + (open ? ' disabled' : '') + '>Play again</button>' + (auto ? '' : '<button class="btn wide" data-close>Back</button>');
+      if (open) html += '<p class="await">Fill the open seats to start another game.</p>';
+      html += '<button class="btn primary wide" data-act="again"' + (open ? ' disabled' : '') + '>Play again</button>' + (auto ? '' : '<button class="btn wide" data-close>Back</button>');
     } else if (!held && v.host) {
-      html += '<p class="await">You have no seat in this game. Change a seat to sit down.</p>';
+      html += '<p class="await">Choose a seat to join the game.</p>';
     } else if (!held) {
       html += '<p class="await">' + (v.phase === 'over' ? 'The game is over. ' + (open ? 'Pick an open seat to play the next one.' : esc(hostName) + ' can start another game.')
-        : open ? 'A game is under way. Pick an open seat to join it.' : 'A game is under way and every seat is taken. Ask ' + esc(hostName) + ' to open one.') + '</p>';
+        : open ? 'Choose an open seat to join this game.' : 'Ask ' + esc(hostName) + ' to open a seat for you.') + '</p>';
     } else {
       if (v.phase !== 'over') {
-        html += '<p class="await">' + (!v.pure ? 'A bot has played in this game, so it stays out of your statistics.'
-          : v.substituted ? 'A player changed, so this game stays out of your statistics.' : 'This game counts if the same four people play to the end.') + '</p>';
+        html += '<p class="await">' + (!v.pure ? BOT_NOTE
+          : v.substituted ? 'A player was replaced, so this game won’t count toward stats.' : RATED_NOTE) + '</p>';
       }
       html += '<button class="btn primary wide" data-close>Back to the table</button>';
     }
@@ -526,7 +525,7 @@
       }
     };
     if (navigator.share) {
-      navigator.share({ title: 'Crow’s Nest', text: 'Join my Rook table. The code is ' + id + '.', url }).catch(e => {
+      navigator.share({ title: 'Play Rook', text: 'Join my Rook table. The code is ' + id + '.', url }).catch(e => {
         if (!e || e.name !== 'AbortError') copy();
       });
     } else {
@@ -578,7 +577,7 @@
   function sitSheet(i) {
     const first = !link.view.seats.some(s => s.mine);
     const known = store.get(KEY_NAME);
-    nameSheet('Sit here', first ? 'The name you play under. It is how your games are kept in the score keeper.' : 'Someone sharing this phone. Pass it to them on their turn.',
+    nameSheet(first ? 'Your name' : 'Add a player', first ? 'Use your usual name so your stats stay together.' : 'Enter the name of the person sharing this phone.',
       first && typeof known === 'string' ? known : '', name => link.join(i, name).then(() => { if (first) store.set(KEY_NAME, name); }));
   }
 
@@ -589,14 +588,14 @@
     const net = link.kind === 'net';
     const playing = v.phase !== 'lobby' && v.phase !== 'over';
     const notes = [];
-    if (s.kind === 'human' && !s.open && !s.mine) notes.push('Changing this seat takes it away from ' + s.name + '’s phone.');
-    if (playing && v.pure && !v.substituted) notes.push('Replacing a player takes this game out of your statistics.');
+    if (s.kind === 'human' && !s.open && !s.mine) notes.push(s.name + ' will lose this seat if you change it.');
+    if (playing && v.pure && !v.substituted) notes.push('If you replace a player, this game won’t count toward stats.');
     const lede = notes.join(' ');
     let buttons = '';
-    if (s.kind !== 'bot') buttons += '<button class="btn wide" data-to="bot">Seat a bot here</button>';
-    if (net && !s.open) buttons += '<button class="btn wide" data-to="open">Open it for a friend</button>';
-    if (!s.mine) buttons += '<button class="btn wide" data-to="here">Someone on this phone</button>';
-    else if (!playing) buttons += '<button class="btn wide" data-to="name">Change the name</button>';
+    if (s.kind !== 'bot') buttons += '<button class="btn wide" data-to="bot">Add a bot</button>';
+    if (net && !s.open) buttons += '<button class="btn wide" data-to="open">Open seat for a friend</button>';
+    if (!s.mine) buttons += '<button class="btn wide" data-to="here">Add a player on this phone</button>';
+    else if (!playing) buttons += '<button class="btn wide" data-to="name">Change name</button>';
     const sh = P.openSheet(P.headHtml(s.open ? 'Open seat' : esc(s.name)) + (lede ? '<p class="lede">' + esc(lede) + '</p>' : '') +
       '<p class="err" id="st-err" role="alert"></p><div class="actions">' + buttons + '</div>', { center: true });
     sh.el.addEventListener('click', e => {
@@ -605,7 +604,7 @@
       const to = b.dataset.to;
       if (to === 'here' || to === 'name') {
         sh.close();
-        nameSheet(to === 'name' ? 'Change the name' : 'Someone on this phone', to === 'name' ? '' : 'They play from this phone. Pass it to them on their turn.',
+        nameSheet(to === 'name' ? 'Change name' : 'Add a player', to === 'name' ? '' : 'Enter the name of the person playing this seat on your phone.',
           to === 'name' ? s.name : '', name => link.setSeat(i, { kind: 'here', name }).then(() => { if (to === 'name' && link.view.seats.filter(x => x.mine).length === 1) store.set(KEY_NAME, name); }));
         return;
       }
@@ -668,10 +667,9 @@
       const online = kinds.indexOf('open') >= 0;
       const bots = kinds.indexOf('bot') >= 0;
       $('#fs-fine', sh.el).textContent =
-        (online ? 'Friends join from their own phones with a code or a link, on Wi-Fi or mobile data.'
-          : kinds.indexOf('here') >= 0 ? 'Everyone is on this phone: pass it round on each turn. No connection needed.'
-            : 'You and three bots, on this phone. No connection needed.') +
-        (bots ? ' With a bot at the table the game is saved, but stays out of your statistics.' : ' This game counts if the same four people play to the end.');
+        (online ? 'Open the table to get an invite link and code.'
+          : kinds.indexOf('here') >= 0 ? 'Pass this phone between turns. You can play offline.'
+            : 'You can play offline.') + ' ' + (bots ? BOT_NOTE : RATED_NOTE);
       if (!busy) go.textContent = online ? 'Open the table' : 'Deal the cards';
       replace = 0;
     };
@@ -729,9 +727,9 @@
         if (old && !replace && (!old.over || !old.filed)) {
           // One game at a time is kept on a phone. Say so before dealing over it, and make going ahead a different button.
           replace = Date.now();
-          go.textContent = 'Throw it away and deal';
-          err.textContent = old.over ? 'A finished game on this phone has not reached the score keeper yet. Dealing a new one throws it away.'
-            : 'A game is already kept on this phone, at ' + old.scores[0] + ' to ' + old.scores[1] + '. Dealing a new one throws it away.';
+          go.textContent = 'Discard game and deal';
+          err.textContent = old.over ? 'The last game hasn’t been saved to your library. A new deal will erase it.'
+            : 'Your current game is ' + old.scores[0] + ' to ' + old.scores[1] + '. A new deal will erase it.';
           return;
         }
       }
@@ -811,15 +809,15 @@
   }
 
   function joinSheet() {
-    const sh = P.openSheet(P.headHtml('Join a table') + '<p class="lede">Whoever set the table up has its code on their screen.</p>' +
+    const sh = P.openSheet(P.headHtml('Join a table') +
       '<p class="err" id="fj-err" role="alert"></p>' +
-      '<label class="entry">Table code<input class="code" id="fj-code" maxlength="200" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>' +
-      '<div class="actions"><button class="btn primary wide" id="fj-go">Find the table</button></div>', { focus: false });
+      '<label class="entry">Table code or invite link<input class="code" id="fj-code" maxlength="200" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"></label>' +
+      '<div class="actions"><button class="btn primary wide" id="fj-go">Find table</button></div>', { focus: false });
     const input = $('#fj-code', sh.el);
     const send = () => {
       const code = codeIn(input.value);
       if (!joinCode(code)) {
-        $('#fj-err', sh.el).textContent = code.length !== 6 ? 'A table code has six letters and numbers.' : 'That is not a table code. Codes never use the letters I and O or the numbers 0 and 1.';
+        $('#fj-err', sh.el).textContent = code.length !== 6 ? 'Enter the six-character code from your host.' : 'Check the code. Table codes don’t use I, O, 0 or 1.';
         input.focus();
       }
     };
@@ -851,12 +849,12 @@
         L.forget(undefined, r.id);
         continue;
       }
-      rows += '<button class="row" data-back="' + esc(r.id) + '"><span>Table ' + esc(r.id) + '<small>' + (ago(r.at) || 'Go back to it') + '</small></span>' + chevron + '</button>';
+      rows += '<button class="row" data-back="' + esc(r.id) + '"><span>Table ' + esc(r.id) + '<small>' + (ago(r.at) || 'Rejoin table') + '</small></span>' + chevron + '</button>';
     }
     const sh = P.openSheet(P.headHtml('Play with friends') +
-      '<p class="lede">Each on a phone of your own or one phone passed round, in the same room or miles apart. Bots take any seat you cannot fill.</p>' +
+      '<p class="lede">Take turns on one phone or play online. Bots can fill any open seats.</p>' +
       '<div class="actions"><button class="btn primary wide" id="fr-new">Start a table</button><button class="btn wide" id="fr-join">Join a table</button></div>' +
-      (rows ? '<p class="team">Go back to</p>' + rows : ''));
+      (rows ? '<p class="team">Recent tables</p>' + rows : ''));
     $('#fr-new', sh.el).addEventListener('click', () => { sh.close(); setupSheet(); });
     $('#fr-join', sh.el).addEventListener('click', () => { sh.close(); joinSheet(); });
     sh.el.addEventListener('click', e => {
@@ -866,7 +864,7 @@
       if (b.dataset.back === 'local') {
         const l = L.local();
         if (l) sit(l, false);
-        else say('That game is gone', 'The game kept on this phone could not be opened.');
+        else say('Game unavailable', 'Couldn’t open the saved game on this phone.');
       } else {
         joinCode(b.dataset.back, false);
       }
@@ -882,7 +880,7 @@
     try {
       history.replaceState(null, '', location.pathname + location.search);
     } catch (e) { /* the address keeps the code, which does no harm */ }
-    if (!joinCode(codeIn(hash))) say('That link does not lead to a table', 'Ask for the link again, or type the six-character code under Join a table.');
+    if (!joinCode(codeIn(hash))) say('Invalid invite link', 'Ask the host for a new link or enter their code in Join a table.');
     return true;
   }
 
