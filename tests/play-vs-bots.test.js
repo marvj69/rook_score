@@ -387,3 +387,25 @@ test('play.html is built from its sources, stands alone, and ships with the rele
   assert.match(read('.github/workflows/pages.yml'), /git diff --exit-code -- [^\n]*\bplay\.html\b/);
   assert.match(read('package.json'), /"build": "[^"]*build:play && npm run build:sw"/);
 });
+
+test('an active friend-table entry waits for a handoff before drawing a single-seat hand', () => {
+  const ui = read('play/ui.js');
+  const context = vm.createContext({ draws: 0, hidden: 0, F: {
+    gameNo: 0, mine: [0], me: 0, live: true, hooks: {},
+  }, G: null, ui: {}, L: { ok: true }, E: { BIRD: 0 },
+  hideCards() { context.hidden++; },
+  computeTargets() { return [{}]; },
+  apply() { context.draws++; },
+  render() {}, setHint() {}, unveil() {},
+  S: { build: v => ({ phase: v.phase }) },
+  eventAt: () => null,
+  v: { phase: 'bid', gameNo: 1, events: [], seq: 1, from: 0 }, });
+  const place = ui.slice(ui.indexOf('  function place(animate)'), ui.indexOf('  /* ---------- Scoreboard'));
+  const snap = ui.slice(ui.indexOf('  function snap(v)'), ui.indexOf('  function showMissed(last)'));
+  vm.runInContext(place + snap + '\nsnap(v); place(false);', context);
+  assert.equal(context.F.cover, true);
+  assert.equal(context.draws, 0);
+  assert.ok(context.hidden > 0);
+  vm.runInContext('F.cover = false; place(false);', context);
+  assert.equal(context.draws, 1);
+});

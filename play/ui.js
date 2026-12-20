@@ -496,6 +496,8 @@
 
   function place(animate) {
     if (!L.ok || !G) return;
+    // A single-seat device may still need a handoff after entering an active game.
+    if (F && F.cover && F.mine.length === 1) return hideCards();
     // The note over the tray can grow a line, which moves the tray and the grid: they are measured where they are now.
     if (ui.nestMode) measureNest();
     const T = computeTargets();
@@ -1438,6 +1440,12 @@
     }
     // A hand summary already read stays read when all that changed is the seat this phone looks from.
     const read = G && F.gameNo === v.gameNo && G.phase === 'scored' && F.summed === G.seen ? G.seen : -1;
+    // This screen has no trusted handoff state when first entering a game in progress.
+    // Even one local seat may have been assigned while somebody else held this phone.
+    if (!F.gameNo && v.phase !== 'over' && F.mine.length === 1) {
+      F.cover = true;
+      hideCards();
+    }
     F.live = false;
     F.fresh = false;
     F.gameNo = v.gameNo;
