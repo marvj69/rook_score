@@ -160,6 +160,16 @@ h1, h2, h3, p { margin: 0; }
 .contract .tile { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--paper); background: var(--c, transparent); flex: none; }
 .contract b { font: 900 24px/.9 var(--display); font-variant-numeric: tabular-nums; color: #fff; }
 .contract.plain { padding-left: 12px; }
+.keeper-link {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 5px 8px;
+  margin-top: 4px;
+  border-radius: 8px;
+  background: var(--glass-layer-strong);
+  color: var(--text);
+  font: 700 13px/1.1 var(--body);
+}
 .meter {
   grid-column: 1 / -1;
   display: grid;

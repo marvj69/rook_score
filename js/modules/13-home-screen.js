@@ -276,7 +276,7 @@ function renderHomeScreen() {
   newGameBtn?.classList.toggle("home-primary--quiet", activeGame);
 
   const savedCount = (getLocalStorage("savedGames", []) || []).length;
-  const frozenCount = (getLocalStorage("freezerGames", []) || []).length;
+  const frozenCount = (getLocalStorage("freezerGames", []) || []).length + getPlayedRookFreezerEntries().length;
   const gamesMeta = document.getElementById("homeGamesMeta");
   if (gamesMeta) {
     // "12 saved · 3 frozen" is too wide for a phone-width tile, so with both
@@ -494,9 +494,15 @@ function initializeHomeScreen() {
     fileFinishedFriendGames();
     if (render) renderHomeScreen();
   };
-  window.addEventListener("pageshow", event => { if (event.persisted) collectPlayedGames(true); });
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      collectPlayedGames(true);
+      refreshPlayedRookFreezerUI();
+    }
+  });
   window.addEventListener("storage", event => {
     if ((event.key === BOT_GAMES_OUTBOX_KEY || event.key === FRIEND_GAMES_OUTBOX_KEY) && event.newValue) collectPlayedGames(true);
+    if (event.key === PLAYED_ROOK_FREEZER_KEY || event.key === null) refreshPlayedRookFreezerUI();
   });
   collectPlayedGames();
 

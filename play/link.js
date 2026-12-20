@@ -469,15 +469,21 @@
        play, and the last to save would win. So before changing anything the
        link looks at what is stored: if it is not what this link put there,
        another tab has the table now and this one steps aside. */
+    const freezerKey = 'localOnly:playedRookFreezer';
+    function parked() {
+      const frozen = parse(rawRead(env.storage, freezerKey).text);
+      return Array.isArray(frozen) && frozen.some(row => row && row.kind === 'shared' &&
+        row.state && row.state.id === table.id && row.state.gameNo === table.gameNo);
+    }
     function taken() {
       if (kept === null) return false;
       const got = rawRead(env.storage, KEY_TABLE);
-      if (!got.ok || got.text === null || got.text === kept) return false;
+      if (!got.ok || got.text === kept || (got.text === null && !parked())) return false;
       giveWay();
       return true;
     }
     function onStorage(e) {
-      if (!e || e.key !== KEY_TABLE || typeof e.newValue !== 'string' || e.newValue === kept) return;
+      if (!e || e.key !== KEY_TABLE || e.newValue === kept || (e.newValue === null && !parked())) return;
       giveWay();
     }
 
@@ -617,6 +623,15 @@
     link.join = () => attempt(() => false);
     link.start = () => attempt(() => false);
     link.leave = () => Promise.reject(new LinkError('BAD_REQUEST', MESSAGES.NO_LEAVING));
+    link.park = saveEntry => {
+      if (halted() || taken() || !table.game || table.game.phase === 'over') return false;
+      saveEntry(JSON.parse(JSON.stringify(table)));
+      if (taken()) return false;
+      env.storage.removeItem(KEY_TABLE);
+      link.stop();
+      return true;
+    };
+
     link.close = () => new Promise((resolve, reject) => {
       if (stopped) return reject(new LinkError('STOPPED'));
       if (link.status === 'gone') return resolve();

@@ -1058,8 +1058,8 @@ test('production JavaScript stays within the download budgets', () => {
     // Includes menu gesture/lifecycle cleanup and filing games played against the bots; statistics load on demand.
     // Raised by 500 bytes each for filing games played with friends (about 600 bytes, 200 gzipped): a second waiting
     // list, its checks, and the recount a game of four people needs. The gzip figure had 31 bytes to spare without it.
-    // Reserve 300 raw bytes for syncing the Pro-only Play Rook links; keep the same gzip limit.
-    ['js/app.bundle.js', 277800, 74000],
+    // Includes the Pro-only entry points and the separate, device-local Play Rook Freezer list.
+    ['js/app.bundle.js', 282000, 75100],
     ['js/voice-score.bundle.js', 60000, 17000],
     ['js/probability-explanation.bundle.js', 26000, 8800],
     ['css/probability-explanation.css', 12000, 2800],

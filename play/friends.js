@@ -230,9 +230,44 @@
     P.enter(l, hooks, live);
   }
 
+  let thawing = null;
+  const seatedIn = (row, v) => v && v.gameNo === row.gameNo && v.startedAt === row.startedAt &&
+    playing(v) && v.seats.some(s => s.mine);
+  function freezeTable() {
+    const l = link;
+    const v = l && l.view;
+    if (!v || !playing(v) || !v.seats.some(s => s.mine)) return false;
+    const entry = {
+      kind: l.kind === 'net' ? 'online' : 'shared',
+      names: v.seats.map(s => s.name || 'Open seat'), scores: v.scores.slice(),
+    };
+    if (l.kind === 'local') {
+      if (!l.park(state => P.freezer.add(Object.assign(entry, { state, resumeKey: state.id + ':' + state.gameNo })))) return false;
+    } else {
+      P.freezer.add(Object.assign(entry, {
+        roomId: l.id, gameNo: v.gameNo, startedAt: v.startedAt,
+        resumeKey: l.id + ':' + v.gameNo + ':' + v.startedAt,
+      }));
+      l.stop();
+    }
+    home(false, true);
+    return true;
+  }
+
   function onNews() {
     if (!link) return;
     const v = link.view;
+    if (thawing && link.id === thawing.roomId && v) {
+      const row = thawing;
+      thawing = null;
+      if (!seatedIn(row, v)) {
+        tend(v);
+        home(false, true);
+        say('Saved table unavailable', 'This game ended, changed, or no longer has a seat on this device. The freezer entry was kept.');
+        return;
+      }
+      try { P.freezer.drop(row.id); } catch (e) { /* keep the backup if cleanup fails */ }
+    }
     tend(v);
     // A question about leaving is about the game it was asked in.
     if (leaving && !leaving.el.isConnected) leaving = null;
@@ -315,6 +350,7 @@
   }
 
   function gone(error) {
+    thawing = null;
     const l = link;
     const code = error && error.code;
     const id = l ? l.id : '';
@@ -359,6 +395,7 @@
     over(v) { tend(v); },
     kept,
     leave: leaveSheet,
+    freeze: freezeTable,
     manage() { showSeats(false); },
     stuck: drawSeats,
     menu() {
@@ -881,6 +918,41 @@
   // An invite link ends in #join= and the code. The code is taken out of the address once read.
   function fromHash() {
     const hash = location.hash || '';
+    if (hash.startsWith('#thaw=')) {
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+      try {
+        const id = decodeURIComponent(hash.slice(6));
+        const row = /^[-A-Za-z0-9_]{1,96}$/.test(id) && P.freezer.read(id);
+        if (!row) throw new Error('Missing entry');
+        if (row.kind === 'solo') {
+          if (link) home(true, true);
+          P.thawSolo(row);
+        } else if (row.kind === 'shared') {
+          const state = row.state;
+          const active = JSON.parse(localStorage.getItem(KEY_TABLE));
+          if (active && active.game && active.game.phase !== 'over' && JSON.stringify(active) !== JSON.stringify(state)) {
+            say('A shared game is already open', 'Freeze or finish the other shared game first. Your freezer entry was kept.');
+            return true;
+          }
+          if (!state || !state.game || state.game.phase === 'over') throw new Error('Invalid game');
+          if (active && active.game && active.game.phase === 'over') {
+            const view = T.view(active, 'local');
+            if ([view, view.last].concat(view.past || []).filter(Boolean).some(game => file(game) === false)) throw new Error('Unable to preserve completed results');
+          }
+          localStorage.setItem(KEY_TABLE, JSON.stringify(state));
+          const l = L.local();
+          if (!l) throw new Error('Table unavailable');
+          sit(l, false);
+          try { P.freezer.drop(id); } catch (e) { /* backup retained */ }
+        } else if (row.kind === 'online' && T.isCode(row.roomId) && !link) {
+          thawing = row;
+          joinCode(row.roomId, false);
+        } else throw new Error('Wrong game');
+      } catch (e) {
+        say('Couldn’t resume game', 'Freeze or finish any other active game first, or check this device’s storage. The freezer entry was kept.');
+      }
+      return true;
+    }
     if (!/^#join=/i.test(hash)) return false;
     try {
       history.replaceState(null, '', location.pathname + location.search);
