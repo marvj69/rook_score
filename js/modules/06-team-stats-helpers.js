@@ -195,8 +195,7 @@ function recalcTeamsStats() {
     applyTeamResultDelta(teams, { usPlayers, demPlayers, usDisplay, demDisplay, winner }, 1);
   };
 
-  const savedGames = getLocalStorage('savedGames', []);
-  savedGames.forEach(accumulateFromGame);
+  getRatedGames().forEach(accumulateFromGame);
 
   if (state.gameOver && Array.isArray(state.rounds) && state.rounds.length) {
     accumulateFromGame({

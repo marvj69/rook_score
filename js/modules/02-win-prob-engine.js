@@ -310,8 +310,7 @@ function loadRuntimeModel() {
 
       if (normalized.modelId !== previousModelId
           && normalized.metadata.legacyPersonalizationEnabled !== false) {
-        const savedGames = getLocalStorage("savedGames", []);
-        ensureProbabilityPersonalizationForGames(savedGames, normalized, { force: true });
+        ensureProbabilityPersonalizationForGames(getRatedGames(), normalized, { force: true });
       }
 
       return normalized;
@@ -880,11 +879,12 @@ function ensureProbabilityPersonalizationForGames(historicalGames, model = getAc
   return nextRecord;
 }
 
-function refreshProbabilityPersonalizationFromSavedGames(savedGames = getLocalStorage("savedGames", []), options = {}) {
-  return ensureProbabilityPersonalizationForGames(savedGames, getActiveRuntimeModel(), options);
+// Callers may pass the whole saved list; games against the bots never train the odds.
+function refreshProbabilityPersonalizationFromSavedGames(savedGames = getRatedGames(), options = {}) {
+  return ensureProbabilityPersonalizationForGames(withoutUnratedGames(savedGames), getActiveRuntimeModel(), options);
 }
 
-function scheduleProbabilityPersonalizationRefresh(savedGames = getLocalStorage("savedGames", []), options = {}) {
+function scheduleProbabilityPersonalizationRefresh(savedGames = getRatedGames(), options = {}) {
   pendingPersonalizationRefresh = {
     savedGames,
     options: {

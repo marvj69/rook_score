@@ -205,6 +205,8 @@ async function main() {
     datasetPath,
     auditPath,
     rawStoredGameCopies: audit.rawStoredGameCopies,
+    botGameCopiesExcluded: audit.botGameCopiesExcluded,
+    substitutionGameCopiesExcluded: audit.substitutionGameCopiesExcluded,
     normalizedLogicalGames: audit.normalizedLogicalGames,
     quarantinedLogicalGames: audit.quarantinedLogicalGames,
     nonTerminalTrainingObservations: audit.nonTerminalTrainingObservations,

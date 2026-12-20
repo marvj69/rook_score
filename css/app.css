@@ -1823,6 +1823,7 @@ body.liquid-glass .stats-segmented__option[aria-pressed="true"] { color: #f8fafc
   background: rgba(148, 163, 184, 0.14); color: var(--lib-muted);
 }
 .game-chip--method { flex-shrink: 0; background: rgba(167, 139, 250, 0.2); color: #ddd6fe; }
+.game-chip--bots { flex-shrink: 0; background: rgba(244, 114, 182, 0.2); color: #fbcfe8; }
 .game-chip--lead { flex-shrink: 0; background: color-mix(in srgb, var(--lib-frost) 16%, transparent); color: #cffafe; }
 .game-card__icon-btn,
 .game-card__resume { position: relative; z-index: 2; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -3204,6 +3205,36 @@ html.home-boot.home-boot-timeout .home-screen__inner { opacity: 1; }
 .home-tile--stats { --tile-tone: #fbbf24; }
 .home-tile--paper { --tile-tone: #34d399; }
 .home-tile--settings { --tile-tone: #a5b4fc; }
+/* Play vs. Bots leads to its own page: one slim row under the scoring tiles,
+   name on the left, the record so far on the right, and an arrow. */
+.home-tile.home-tile--bots {
+  --tile-tone: #f472b6;
+  position: relative;
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-block: 0.3rem;
+  padding-right: 2.4rem;
+  text-decoration: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.home-tile--bots .home-tile__icon { width: 1.75rem; height: 1.75rem; border-radius: 0.55rem; }
+.home-tile--bots .home-tile__icon .ui-icon { width: 1rem; height: 1rem; }
+.home-tile--bots .home-tile__label { flex: none; align-self: center; }
+.home-tile--bots .home-tile__meta { flex: 1 1 0; align-self: center; text-align: right; }
+.home-tile__go {
+  position: absolute;
+  top: 50%;
+  right: 0.75rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: -0.55rem;
+  stroke-width: 2.6;
+  color: rgba(203, 213, 225, 0.55);
+}
 .home-tile__icon {
   grid-row: 1 / span 2;
   display: inline-flex;
@@ -3284,10 +3315,14 @@ html.home-boot.home-boot-timeout .home-screen__inner { opacity: 1; }
 @container (min-width: 20.5rem) {
   .home-footer__dot { display: block; }
 }
+/* The narrowest phones: keep the three links on one row. */
+@media (max-width: 340px) {
+  .home-link { padding-inline: 0.4rem; }
+}
 
 /* Short screens (small phones with the browser toolbars showing): tighten the
    spacing so two game cards and every action still fit without scrolling. */
-@container home-screen (max-height: 600px) {
+@container home-screen (max-height: 620px) {
   .home-screen__inner {
     gap: 0.6rem;
     padding-top: calc(0.75rem + var(--safe-area-inset-top-effective));
@@ -3300,7 +3335,16 @@ html.home-boot.home-boot-timeout .home-screen__inner { opacity: 1; }
   .home-card--recent { padding: 0.5rem 0.85rem; }
   .home-primary:not(.home-primary--quiet) { min-height: 3.25rem; padding-block: 0.6rem; }
   .home-tile { min-height: 3.35rem; padding-block: 0.45rem; }
+  .home-tile.home-tile--bots { min-height: 2.25rem; padding-block: 0.2rem; }
+  .home-tile--bots .home-tile__icon { width: 1.5rem; height: 1.5rem; border-radius: 0.5rem; }
   .home-link { min-height: 2.5rem; }
+  /* With both game cards showing, close the gaps a touch more: the Play vs. Bots row then costs the wordmark nothing. */
+  .home-screen__inner:has(.home-card + .home-card) { gap: 0.5rem; }
+  .home-screen__inner:has(.home-card + .home-card) .home-status,
+  .home-screen__inner:has(.home-card + .home-card) .home-actions,
+  .home-screen__inner:has(.home-card + .home-card) .home-grid { gap: 0.4rem; }
+  .home-status:has(.home-card + .home-card) .home-card { padding-block: 0.5rem; }
+  .home-status:has(.home-card + .home-card) .home-card--recent { padding-block: 0.4rem; }
 }
 
 /* Browsers without container queries: drop the fan on short screens instead. */
@@ -3326,6 +3370,15 @@ html.home-boot.home-boot-timeout .home-screen__inner { opacity: 1; }
   .home-status { grid-column: 1; grid-row: 2; }
   .home-screen__inner:has(.home-status.hidden) .home-hero { grid-row: 1 / -1; }
   .home-actions { grid-column: 2; grid-row: 1 / -1; align-self: center; }
+}
+/* The shortest of those (the browser's bars still showing): trim the edges so every action still fits. */
+@media (orientation: landscape) and (max-height: 340px) {
+  .home-screen__inner {
+    padding-top: calc(0.4rem + var(--safe-area-inset-top-effective));
+    padding-bottom: calc(0.3rem + var(--safe-area-inset-bottom-effective));
+  }
+  .home-actions,
+  .home-grid { gap: 0.4rem; }
 }
 
 /* ══════════════════════════════════════════════════════════════════

@@ -1055,7 +1055,10 @@ test('analytics replays early local-play events through its existing privacy fil
 
 test('production JavaScript stays within the download budgets', () => {
   for (const [file, bytes, gzipBytes] of [
-    ['js/app.bundle.js', 275000, 73000], // Includes menu gesture/lifecycle cleanup; statistics load on demand.
+    // Includes menu gesture/lifecycle cleanup and filing games played against the bots; statistics load on demand.
+    // Raised by 500 bytes each for filing games played with friends (about 600 bytes, 200 gzipped): a second waiting
+    // list, its checks, and the recount a game of four people needs. The gzip figure had 31 bytes to spare without it.
+    ['js/app.bundle.js', 277500, 74000],
     ['js/voice-score.bundle.js', 60000, 17000],
     ['js/probability-explanation.bundle.js', 26000, 8800],
     ['css/probability-explanation.css', 12000, 2800],

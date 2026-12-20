@@ -75,6 +75,61 @@ test("normalizer deduplicates model-identical cloud copies and removes raw ident
   assert.deepEqual(reversed, result);
 });
 
+test("games with a computer player never enter the training set", () => {
+  const scoredByHand = completedGame();
+  // play.html against the bots, and a table of friends with a bot in one seat.
+  const solo = completedGame({ id: "bots-lx2k9-3f", mode: "bots", timestamp: "2026-01-02T00:00:00.000Z" });
+  const friendsWithBot = completedGame({
+    id: "friends-K7M2QX-2",
+    source: "friends",
+    mode: "bots",
+    timestamp: "2026-01-03T00:00:00.000Z",
+    usPlayers: ["Marv", "Remy"],
+  });
+  // Four people at a table of friends: a real game, filed by two of them under their own accounts.
+  const friends = completedGame({ id: "friends-K7M2QX-1", source: "friends", timestamp: "2026-01-04T00:00:00.000Z" });
+  const options = { projectId: "test-project", generatedAt: "2026-01-05T00:00:00.000Z" };
+  const result = normalizeTrainingSnapshot([
+    { sourceKey: "source_a", games: [solo, scoredByHand, friendsWithBot, friends, { ...friends, mode: "substitutions" }] },
+    { sourceKey: "source_b", games: [{ ...friends }, { ...friendsWithBot }] },
+    { sourceKey: "source_c", games: [{ ...solo, id: "bots-lx2k9-4g" }] },
+  ], options);
+
+  assert.equal(result.audit.rawStoredGameCopies, 8);
+  assert.equal(result.audit.substitutionGameCopiesExcluded, 1);
+  assert.equal(result.audit.botGameCopiesExcluded, 4);
+  assert.equal(result.audit.normalizedLogicalGames, 2);
+  assert.equal(result.audit.duplicateCopiesRemoved, 1);
+  assert.equal(result.audit.quarantinedLogicalGames, 0, "left out, not quarantined");
+  assert.deepEqual(result.dataset.quarantine, []);
+  assert.deepEqual(
+    result.dataset.games.map(game => game.completedAt),
+    ["2026-01-01T00:00:00.000Z", "2026-01-04T00:00:00.000Z"],
+  );
+  assert.equal(result.dataset.games[1].provenance.sourceCopies, 2);
+  // An account that has only ever played the bots is still a library that was read.
+  assert.equal(result.audit.libraries.sourceLibraries, 3);
+  assert.equal(result.audit.libraries.librariesWithValidGames, 2);
+  assert.doesNotMatch(JSON.stringify(result.dataset).toLowerCase(), /remy|k7m2qx|lx2k9/);
+
+  // The people's games come out exactly as they would from libraries that held nothing else,
+  // so a bot game cannot touch anyone's prior strength either.
+  const withoutBots = normalizeTrainingSnapshot([
+    { sourceKey: "source_a", games: [scoredByHand, friends] },
+    { sourceKey: "source_b", games: [{ ...friends }] },
+  ], options);
+  assert.deepEqual(result.dataset.games, withoutBots.dataset.games);
+  assert.equal(result.dataset.games[1].pregameStrength.usTeamPriorGames, 1);
+
+  // Only the keeper's own mark counts: mode "bots", exactly as isBotGame reads it in the app.
+  for (const mode of [undefined, null, "", "Bots", "friends", 0]) {
+    const kept = normalizeTrainingSnapshot([{ sourceKey: "source_a", games: [completedGame({ mode })] }], options);
+    assert.equal(kept.audit.botGameCopiesExcluded, 0, `mode ${JSON.stringify(mode)}`);
+    assert.equal(kept.audit.normalizedLogicalGames, 1);
+  }
+  assert.deepEqual(normalizeTrainingSnapshot([{ sourceKey: "source_a", games: [solo] }], options).dataset.games, []);
+});
+
 test("rolling strength uses only games completed before the current game", () => {
   const first = completedGame();
   const second = completedGame({

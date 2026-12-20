@@ -113,11 +113,11 @@ function initializeRookApp() {
   loadCurrentGameState(); // Load after theme
   initializeCurrentGameTimer();
   loadSettings(); // Load settings after game state
-  scheduleProbabilityPersonalizationRefresh(getLocalStorage("savedGames", []));
+  scheduleProbabilityPersonalizationRefresh();
   loadRuntimeModel().then((model) => {
     // The fetched model usually matches the bundled one; only re-render when it differs.
     if (!RUNTIME_MODEL_STATE.lastLoadChanged) return;
-    scheduleProbabilityPersonalizationRefresh(getLocalStorage("savedGames", []), { force: true });
+    scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
     scheduleRender();
   });
   initializeVoiceScoreModuleWhenEnabled();
