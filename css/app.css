@@ -3221,6 +3221,7 @@ html.home-boot.home-boot-timeout .home-screen__inner { opacity: 1; }
   -webkit-user-select: none;
   user-select: none;
 }
+.home-tile[data-pro-play-rook][hidden], nav [data-pro-play-rook][hidden] { display: none !important; }
 .home-tile--bots .home-tile__icon { width: 1.75rem; height: 1.75rem; border-radius: 0.55rem; }
 .home-tile--bots .home-tile__icon .ui-icon { width: 1rem; height: 1rem; }
 .home-tile--bots .home-tile__label { flex: none; align-self: center; }

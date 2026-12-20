@@ -330,8 +330,8 @@ test("Home's Play vs. Bots tile tells the story so far", () => {
   resetStorage();
 
   const home = read('index.html');
-  assert.match(home, /<a class="home-tile home-tile--bots" href="play\.html">[\s\S]*?Play Rook[\s\S]*?id="homeBotsMeta"/);
-  assert.match(home, /<li><a href="play\.html">Play Rook<\/a><\/li>/);
+  assert.match(home, /<a class="home-tile home-tile--bots" href="play\.html" data-pro-play-rook hidden>[\s\S]*?Play Rook[\s\S]*?id="homeBotsMeta"/);
+  assert.match(home, /<li data-pro-play-rook hidden><a href="play\.html">Play Rook<\/a><\/li>/);
   // The tile is styled before the full stylesheet arrives, like the rest of Home.
   assert.match(home.match(/<style id="rook-startup-styles">([\s\S]*?)<\/style>/)[1], /\.home-tile--bots\{/);
 });
@@ -427,4 +427,32 @@ test('hand results label the player’s side Us and the opponents Dem', () => {
   assert.equal(vm.runInContext('summaryHtml({...en, bidder: 0}).title', context), 'Us got set');
   assert.equal(vm.runInContext('summaryHtml({...en, bidder: 0, bid: 55, made: true}).title', context), 'Us made it');
   assert.equal(vm.runInContext('byName = true; summaryHtml(en).title', context), 'Milo and Remy got set');
+});
+
+
+test('Pro Mode reveals both Play Rook entries and hides them again without changing their links', () => {
+  const targets = [{ hidden: true, href: 'play.html' }, { hidden: true, href: 'play.html' }];
+  const checkbox = {};
+  let winProbability;
+  const source = read('js/modules/09-settings-validation-misc.js');
+  const context = vm.createContext({
+    document: {
+      getElementById: id => id === 'proModeToggleModal' ? checkbox : null,
+      querySelectorAll(selector) {
+        assert.equal(selector, '[data-pro-play-rook]');
+        return targets;
+      },
+    },
+    updateState: state => { winProbability = state.showWinProbability; },
+  });
+  vm.runInContext(source, context);
+  for (const enabled of [false, true, false]) {
+    vm.runInContext('updateProModeUI(' + enabled + ');', context);
+    assert.deepEqual(targets.map(t => t.hidden), [!enabled, !enabled]);
+    assert.deepEqual(targets.map(t => t.href), ['play.html', 'play.html']);
+    assert.equal(checkbox.checked, enabled);
+    assert.equal(winProbability, enabled);
+  }
+  assert.match(read('index.html').match(/<style id="rook-startup-styles">([\s\S]*?)<\/style>/)[1],
+    /\.home-tile\[data-pro-play-rook\]\[hidden\][^{]*\{display:none\s*!important/);
 });

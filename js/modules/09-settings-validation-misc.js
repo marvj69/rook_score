@@ -36,6 +36,7 @@ function saveSettings() {
 function updateProModeUI(isProMode) {
   const proToggleModal = document.getElementById("proModeToggleModal");
   if (proToggleModal) proToggleModal.checked = isProMode;
+  document.querySelectorAll("[data-pro-play-rook]").forEach(entry => { entry.hidden = !isProMode; });
   updateState({ showWinProbability: isProMode }); // Update live state
 }
 function toggleProMode(checkbox) {
