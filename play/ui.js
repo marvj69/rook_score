@@ -44,7 +44,7 @@
   const LABEL = E.SUIT_LABEL;
   const lower = s => LABEL[s].toLowerCase();
   const cardName = c => (c === E.BIRD ? 'the Bird' : lower(E.suitOf(c)) + ' ' + E.rankOf(c));
-  /* "You", "We" and "They" are true for one person. What several people read
+  /* "You", "Us" and "Dem" are true for one person. What several people read
      off one phone, or someone reads about a game they were not in, names the
      players instead. */
   let byName = false;
@@ -543,7 +543,7 @@
       $('#m-fill-they').style.width = (they / 180) * 100 + '%';
       const frac = (G.bidder & 1) === 0 ? G.bid / 180 : 1 - G.bid / 180;
       $('#m-tick').style.left = frac * 100 + '%';
-      meter.setAttribute('aria-label', 'This hand: we have ' + we + ', they have ' + they + '. The bid is ' + G.bid + '.');
+      meter.setAttribute('aria-label', 'This hand: Us ' + we + ', Dem ' + they + '. The bid is ' + G.bid + '.');
     }
     $('#btn-last').disabled = !(G.phase === 'play' && G.tricks.length > 0);
     $('#nest-label').hidden = !((G.phase === 'bid' && !ui.dealt) || ui.reveal);
@@ -672,7 +672,7 @@
   };
   const teamHeads = () => (byName
     ? '<th class="we nms"><span>' + nm(0) + '</span><span>' + nm(2) + '</span></th><th class="they nms"><span>' + nm(1) + '</span><span>' + nm(3) + '</span></th>'
-    : '<th class="we">We</th><th class="they">They</th>');
+    : '<th class="we">Us</th><th class="they">Dem</th>');
 
   function padHtml(log) {
     let rows = '';
@@ -688,13 +688,13 @@
   function summaryHtml(en) {
     const bt = en.bidder & 1;
     const dt = 1 - bt;
-    const side = byName || bt ? 'They' : 'We';
-    const title = (byName ? pair(bt) : side) + (en.made ? ' made it' : ' went set');
+    const side = byName ? pair(bt) : bt ? 'Dem' : 'Us';
+    const title = side + (en.made ? ' made it' : ' got set');
     // Good news is the colour of whoever holds the phone. With both teams on it, the bidders' side of the story.
     const good = here(0) && here(1) ? en.made : here(bt) === en.made;
     const lede = nm(en.bidder) + ' bid ' + en.bid + ' with ' + lower(en.trump) + ' as trump. ' +
       (en.made ? side + ' took ' + en.raw[bt] + (en.raw[bt] === en.bid ? ', right on the bid.' : ', ' + (en.raw[bt] - en.bid) + ' more than needed.')
-        : side + ' took ' + en.raw[bt] + ', ' + (en.bid - en.raw[bt]) + ' short, and lose the bid.');
+        : side + ' took ' + en.raw[bt] + ', ' + (en.bid - en.raw[bt]) + ' short, and lost the bid.');
     const col = t => (t === bt ? en.taken[bt] : en.taken[dt]);
     let rows = '<tr><td>Taken in tricks</td><td>' + col(0) + '</td><td>' + col(1) + '</td></tr>';
     if (en.buriedPts > 0) {
@@ -742,7 +742,7 @@
     const acts = '<div class="actions">' + (o
       ? (o.again ? '<button class="btn primary wide" id="over-again">Play again</button><button class="btn wide" id="over-seats">' + esc(o.seatsTitle) + '</button>' : '<p class="await">' + o.note + '</p>') + '<button class="btn wide" id="over-leave">Leave the table</button>'
       : '<button class="btn primary wide" id="over-again">Play again</button><a class="btn wide" href="' + KEEPER + '">Back to the score keeper</a>') + '</div>';
-    const html = '<div class="panel-head"><h2><span class="verdict ' + (won ? 'win' : 'bad') + (byName ? ' by' : '') + '">' + (byName ? pair(G.winner) + ' win' : won ? 'You win' : 'They win') + '</span></h2></div>' +
+    const html = '<div class="panel-head"><h2><span class="verdict ' + (won ? 'win' : 'bad') + (byName ? ' by' : '') + '">' + (byName ? pair(G.winner) + ' win' : won ? 'Us won' : 'Dem won') + '</span></h2></div>' +
       '<p class="lede">Final score ' + num(a) + ' to ' + num(b) + ' after ' + G.log.length + (G.log.length === 1 ? ' hand. ' : ' hands. ') + s.lede + ' ' + (G.how === 'bid' && a < b ? 'Making the bid with ' + TARGET + ' or more wins the game, even with fewer points.' : ENDINGS[G.how] || '') + '</p>' +
       '<p class="kept' + ((o ? o.kept.ok : kept) ? '' : ' not') + '">' + (o ? esc(o.kept.text) : kept ? 'Saved to your Game Library.' : 'Couldn’t save the result. Check your phone’s storage and reopen the game to try again.') + '</p>' +
       (o ? acts + padHtml(G.log) : padHtml(G.log) + acts);
@@ -1327,7 +1327,7 @@
      shared-phone game, a server for an online one. It sends what each player
      did, in order, and only ever this device's own cards. Shadow keeps a state
      the table can draw from that, turned so the person holding the phone is
-     always seat 0 and "We". The loop below replays each step with the solo
+     always seat 0 and "Us". The loop below replays each step with the solo
      table's own movements, and asks for a move when it is this device's turn. */
 
   const S = self.Shadow;

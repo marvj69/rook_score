@@ -409,3 +409,22 @@ test('an active friend-table entry waits for a handoff before drawing a single-s
   vm.runInContext('F.cover = false; place(false);', context);
   assert.equal(context.draws, 1);
 });
+
+test('hand results label the player’s side Us and the opponents Dem', () => {
+  const ui = read('play/ui.js');
+  const context = vm.createContext({
+    byName: false, nm: p => ['Robin', 'Milo', 'Juno', 'Remy'][p],
+    lower: () => 'green', num: String, signed: String,
+    en: { bidder: 1, bid: 130, trump: 2, made: false, raw: [55, 125],
+      taken: [55, 125], buriedPts: 0, delta: [55, -130], totals: [90, 15] },
+    F: null,
+  });
+  vm.runInContext(ui.slice(ui.indexOf('  const pair ='), ui.indexOf('  function showSummary(en)')), context);
+  const away = vm.runInContext('summaryHtml(en)', context);
+  assert.equal(away.title, 'Dem got set');
+  assert.equal(away.lede, 'Milo bid 130 with green as trump. Dem took 125, 5 short, and lost the bid.');
+  assert.match(away.table, /<th class="we">Us<\/th><th class="they">Dem<\/th>/);
+  assert.equal(vm.runInContext('summaryHtml({...en, bidder: 0}).title', context), 'Us got set');
+  assert.equal(vm.runInContext('summaryHtml({...en, bidder: 0, bid: 55, made: true}).title', context), 'Us made it');
+  assert.equal(vm.runInContext('byName = true; summaryHtml(en).title', context), 'Milo and Remy got set');
+});
