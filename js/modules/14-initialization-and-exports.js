@@ -145,11 +145,13 @@ function initializeRookApp() {
 
   // Pro mode toggle (in settings modal, not main nav)
   const proModeToggleModal = document.getElementById("proModeToggleModal");
-  if (proModeToggleModal) {
-      proModeToggleModal.checked = getLocalStorage(PRO_MODE_KEY, false);
-      proModeToggleModal.addEventListener("change", (e) => toggleProMode(e.target));
-  }
-  updateProModeUI(getLocalStorage(PRO_MODE_KEY, false)); // Initial UI update
+  proModeToggleModal?.addEventListener("change", event => toggleProMode(event.target));
+  const syncProMode = () => updateProModeUI(Boolean(getLocalStorage(PRO_MODE_KEY, false)));
+  syncProMode();
+  window.addEventListener("pageshow", event => { if (event.persisted) syncProMode(); });
+  window.addEventListener("storage", event => {
+    if (event.key === PRO_MODE_KEY || event.key === null) syncProMode();
+  });
   window.addEventListener("resize", scheduleViewportCompatibilitySync);
   window.addEventListener("orientationchange", scheduleViewportCompatibilitySync);
   if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
