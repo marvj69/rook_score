@@ -30,6 +30,7 @@ const T0 = 1800000000000;
 const QUICK = { min: 2, max: 2 };
 const ROOMY = { general: { windowMs: 60000, max: 1e9 }, create: { windowMs: 60000, max: 1e9 }, miss: { windowMs: 60000, max: 1e9 } };
 const K_TABLE = 'localOnly:friendsTable';
+const K_FREEZER = 'localOnly:playedRookFreezer';
 const K_DEVICE = 'localOnly:friendsDevice';
 const K_ROOMS = 'localOnly:friendsRooms';
 
@@ -2954,14 +2955,36 @@ test('in a browser the file hangs Link on the page and finds Table there', async
 
 /* ---------- the rules for files under play/ ---------- */
 
-test('play/link.js keeps to the rules for the page: its three keys, plain ES2018, and no tooltips', () => {
+test('play/link.js keeps to the rules for the page: its local keys, plain ES2018, and no tooltips', () => {
   const source = readFileSync(path.join(__dirname, '..', 'play', 'link.js'), 'utf8');
   const keys = [...source.matchAll(/'((?:localOnly:|custom|rook)[A-Za-z:]+)'/g)].map(m => m[1]).sort();
-  assert.deepEqual(keys, [K_DEVICE, K_ROOMS, K_TABLE]);
+  assert.deepEqual(keys, [K_DEVICE, K_ROOMS, K_TABLE, K_FREEZER]);
   assert.doesNotMatch(source, /hover/i);
   assert.doesNotMatch(source, /\stitle\s*=\s*["']/i);
   assert.doesNotMatch(source, /savedGames/);
   assert.doesNotMatch(source, /\?\.|\?\?|AbortSignal\.timeout|structuredClone|\.at\(|globalThis|catch \{/);
   assert.match(source, /^\/\*[\s\S]*?\*\/\n\(function \(root\) \{\n {2}'use strict';/);
   assert.deepEqual(Object.keys(Link).sort(), ['LinkError', 'api', 'code', 'createNet', 'deviceKey', 'forget', 'local', 'net', 'newLocal', 'peek', 'remember', 'rooms']);
+});
+
+test('parking preserves the exact shared table and halts it only after the freezer write', async () => {
+  const r = localRig();
+  const link = Link.newLocal({ seats: localSeats('HbHb') }, r.opts);
+  const original = r.storage.getItem(K_TABLE);
+  assert.throws(() => link.park(() => { throw Error('Quota exceeded'); }), /Quota exceeded/);
+  assert.equal(link.status, 'ok');
+  assert.equal(r.storage.getItem(K_TABLE), original);
+  assert.equal(link.park(state => {
+    assert.equal(r.storage.getItem(K_TABLE), original, 'copy first');
+    assert.deepEqual(state, JSON.parse(original));
+    r.storage.setItem(K_FREEZER, JSON.stringify([{ kind: 'shared', state }]));
+  }), true);
+  assert.equal(r.storage.getItem(K_TABLE), null);
+  await r.clock.advance(1000);
+  assert.equal(r.storage.getItem(K_TABLE), null, 'bot cannot recreate a parked game');
+  const [{ state }] = JSON.parse(r.storage.getItem(K_FREEZER));
+  r.storage.setItem(K_TABLE, JSON.stringify(state));
+  const restored = Link.local(r.opts);
+  assert.deepEqual(restored.view, link.view);
+  restored.stop();
 });

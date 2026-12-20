@@ -252,6 +252,7 @@ const DEVICE_BOOKKEEPING_STORAGE_KEYS = new Set([
   "localOnly:friendsRooms",
   "localOnly:friendsTable",
   "localOnly:friendsSeat",
+  "localOnly:playedRookFreezer",
 ]);
 
 function isRookAppStorageKey(key) {

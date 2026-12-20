@@ -104,13 +104,85 @@ function switchGamesTab(tabType) {
   document.getElementById('gameSortSelect').value = 'newest';
   renderGamesWithFilter({ animate: true });
 }
+const PLAYED_ROOK_FREEZER_KEY = "localOnly:playedRookFreezer";
+const PLAYED_ROOK_FREEZER_MODES = { solo: "Against bots", shared: "Pass and play", online: "Online table bookmark" };
+const isPlayedRookFreezerId = id => typeof id === "string" && /^[a-zA-Z0-9_-]{1,96}$/.test(id);
+
+function getPlayedRookFreezerEntries() {
+  const stored = getLocalStorage(PLAYED_ROOK_FREEZER_KEY, []);
+  if (!Array.isArray(stored)) return [];
+  return stored.filter(game => game && isPlayedRookFreezerId(game.id)
+    && Object.hasOwn(PLAYED_ROOK_FREEZER_MODES, game.kind)
+    && Array.isArray(game.names) && game.names.length === 4 && game.names.every(name => typeof name === "string")
+    && Array.isArray(game.scores) && game.scores.length === 2 && game.scores.every(Number.isFinite));
+}
+
+function refreshPlayedRookFreezerUI() {
+  renderHomeScreen();
+  const section = document.getElementById("freezerGamesSection");
+  if (section && !section.classList.contains("hidden")) {
+    updateGamesCount();
+    renderGamesWithFilter({ keepPosition: true });
+  }
+}
+
+function removePlayedRookFreezerEntry(id) {
+  const entry = getPlayedRookFreezerEntries().find(game => game.id === id);
+  if (!entry) return;
+  const online = entry.kind === "online";
+  openConfirmationModal(online ? "Remove this bookmark from this device? The online table stays open." : "Remove this unfinished Play Rook game from this device?", () => {
+    const current = getLocalStorage(PLAYED_ROOK_FREEZER_KEY, []);
+    if (Array.isArray(current)) {
+      setLocalStorage(PLAYED_ROOK_FREEZER_KEY, current.filter(game => game?.id !== id));
+    }
+    closeConfirmationModal();
+    refreshPlayedRookFreezerUI();
+  }, closeConfirmationModal, { title: online ? "Remove table bookmark?" : "Remove frozen Play Rook game?", confirmLabel: "Remove", tone: "danger", icon: "trash" });
+}
+
+function renderPlayedRookFreezerList(searchTerm, sortOption) {
+  const container = document.getElementById("playedRookFreezerList");
+  if (!container) return 0;
+  const entries = getPlayedRookFreezerEntries().filter(({ names, kind }) =>
+    !searchTerm || foldLibrarySearchText(["Play Rook", PLAYED_ROOK_FREEZER_MODES[kind], ...names].join(" ")).includes(searchTerm)
+  );
+  const date = game => new Date(game.at).getTime() || 0;
+  const highest = game => Math.max(...game.scores);
+  entries.sort((a, b) => {
+    if (sortOption === "oldest") return date(a) - date(b);
+    if (sortOption === "highest") return highest(b) - highest(a);
+    if (sortOption === "lowest") return highest(a) - highest(b);
+    return date(b) - date(a);
+  });
+  container.innerHTML = entries.length ? '<h4 class="library-group">Play Rook · This device only</h4>' + entries.map(game => {
+    const mode = PLAYED_ROOK_FREEZER_MODES[game.kind];
+    const online = game.kind === "online";
+    const [us, dem] = game.scores;
+    const left = game.names[0] + " & " + game.names[2];
+    const right = game.names[1] + " & " + game.names[3];
+    return `<article class="game-card game-card--frozen">
+      <div class="game-card__meta"><span class="game-card__when game-card__when--frozen">${escapeHtmlValue(mode)}</span></div>
+      <div class="game-card__body"><div class="game-card__teams">
+        ${buildLibraryTeamRow("us", left, us, { lead: us > dem, trail: us < dem })}
+        ${buildLibraryTeamRow("dem", right, dem, { lead: dem > us, trail: dem < us })}
+      </div></div>
+      <div class="game-card__footer">
+        <button type="button" onclick="removePlayedRookFreezerEntry('${game.id}')" class="game-card__icon-btn game-card__icon-btn--danger" aria-label="${online ? "Remove table bookmark" : "Remove frozen Play Rook game"}">${LIBRARY_ICONS.trash}</button>
+        <a href="play.html#thaw=${encodeURIComponent(game.id)}" class="game-card__resume">${LIBRARY_ICONS.play}<span>${online ? "Rejoin" : "Resume"}</span></a>
+      </div>
+    </article>`;
+  }).join("") : "";
+  return entries.length;
+}
+
 function updateGamesCount() {
   const savedGames = getLocalStorage("savedGames", []);
   const freezerGames = getLocalStorage("freezerGames", []);
   document.getElementById('completedGamesCount').textContent = savedGames.length;
-  document.getElementById('freezerGamesCount').textContent = freezerGames.length;
+  const frozenCount = freezerGames.length + getPlayedRookFreezerEntries().length;
+  document.getElementById('freezerGamesCount').textContent = frozenCount;
   document.getElementById('noCompletedGamesMessage').classList.toggle('hidden', savedGames.length > 0);
-  document.getElementById('noFreezerGamesMessage').classList.toggle('hidden', freezerGames.length > 0);
+  document.getElementById('noFreezerGamesMessage').classList.toggle('hidden', frozenCount > 0);
 }
 function filterGames() {
   if (gamesFilterRenderScheduled) return;
@@ -152,6 +224,7 @@ function renderGamesWithFilter({ animate = false, keepPosition = false } = {}) {
     });
   } else {
     renderGamesList({
+      otherMatches: renderPlayedRookFreezerList(searchTerm, sortOption),
       storageKey: 'freezerGames',
       containerId: 'freezerGamesList',
       emptyMessageId: 'noFreezerGamesMessage',
@@ -166,7 +239,7 @@ function renderGamesWithFilter({ animate = false, keepPosition = false } = {}) {
   }
 }
 
-function renderGamesList({ storageKey, containerId, emptyMessageId, emptySearchMessage, searchTerm, displaySearch, sortOption, animate = false, keepPosition = false, buildCard }) {
+function renderGamesList({ storageKey, containerId, emptyMessageId, emptySearchMessage, searchTerm, displaySearch, sortOption, animate = false, keepPosition = false, buildCard, otherMatches = 0 }) {
   const container = document.getElementById(containerId);
   if (!container) return;
   libraryRenderDayKey = new Date().toDateString();
@@ -192,12 +265,12 @@ function renderGamesList({ storageKey, containerId, emptyMessageId, emptySearchM
   const listHtml = buildLibraryListPage(state, pageCount);
 
   const emptyMessageEl = document.getElementById(emptyMessageId);
-  if (emptyMessageEl) emptyMessageEl.classList.toggle('hidden', sortedEntries.length > 0 || Boolean(normalizedTerm));
+  if (emptyMessageEl) emptyMessageEl.classList.toggle('hidden', otherMatches > 0 || sortedEntries.length > 0 || Boolean(normalizedTerm));
 
   const scroller = document.getElementById('savedGamesScroll');
   if (scroller && !keepPosition) scroller.scrollTop = 0;
   container.classList.toggle('library-list--animate', animate);
-  container.innerHTML = listHtml || (!normalizedTerm ? '' : `
+  container.innerHTML = listHtml || (!normalizedTerm || otherMatches ? '' : `
     <div class="library-no-match">
       <p>${escapeHtmlValue(emptySearchMessage)} <strong>“${escapeHtmlValue(displaySearch)}”</strong></p>
       <button type="button" class="library-no-match__clear" onclick="clearGameSearch()">Clear search</button>

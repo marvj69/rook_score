@@ -133,7 +133,14 @@ function initializeRookApp() {
     voiceImprovementOptInToggle.addEventListener("change", event => toggleVoiceImprovementConsent(event.target));
   }
   initializeHomeScreen();
-  maybePromptForVoiceExperimentalOnboarding();
+  if (window.location?.search && new URLSearchParams(window.location.search).get("playedFreezer") === "1") {
+    const freezerUrl = new URL(window.location.href);
+    freezerUrl.searchParams.delete("playedFreezer");
+    window.history.replaceState(window.history.state, "", freezerUrl);
+    openSavedGamesModal("freezer");
+  } else {
+    maybePromptForVoiceExperimentalOnboarding();
+  }
 
   // These two used to be saved only when Settings was closed, so a toggle followed by a closed app lost it.
   [["mustWinByBidToggle", MUST_WIN_BY_BID_KEY], ["misdealHandlingToggle", MISDEAL_HANDLING_KEY]].forEach(([id, key]) => {

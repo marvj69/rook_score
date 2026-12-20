@@ -34,6 +34,27 @@
   const KEY_MUST_WIN_BY_BID = 'rookMustWinByBid';
   const TARGET = 500; // the keeper's games run to 500
   const KEEPER = './'; // the keeper is the page this one sits beside
+  const FREEZER = 'localOnly:playedRookFreezer';
+  function freezerRows() {
+    const raw = localStorage.getItem(FREEZER);
+    const rows = raw === null ? [] : JSON.parse(raw);
+    if (!Array.isArray(rows)) throw new Error('Invalid freezer');
+    return rows;
+  }
+  function writeFreezer(rows) { localStorage.setItem(FREEZER, JSON.stringify(rows)); }
+  const freezer = {
+    read(id) { return freezerRows().find(row => row && row.id === id); },
+    add(entry) {
+      const row = Object.assign({ id: R.newId(), at: Date.now() }, entry);
+      const rows = freezerRows();
+      writeFreezer([row, ...rows.filter(r => !r || r.resumeKey !== row.resumeKey || !row.resumeKey)]);
+    },
+    drop(id) {
+      const rows = freezerRows();
+      writeFreezer(rows.filter(row => !row || row.id !== id));
+    },
+  };
+
 
   // The four names round the table, starting with the person looking at this screen.
   let NAMES = R.NAMES;
@@ -807,6 +828,33 @@
     openSheet(headHtml('Scores') + '<p>Playing to ' + TARGET + '. A team wins by making a bid once it has ' + TARGET + ' or more.</p>' + body + '<div class="actions"><button class="btn primary wide" data-close>Back to the table</button></div>');
   }
 
+  function confirmFreeze(sh) {
+    const online = F && F.link.kind === 'net';
+    sh.close();
+    const box = openSheet(headHtml(online ? 'Save online table' : 'Freeze game') +
+      '<p>' + (online ? 'This saves a link to this game on this device. Others can keep playing and the table can expire.' : 'Pause here and pick up from Freezer Games on this device.') + '</p>' +
+      '<p id="freeze-error" role="status"></p><div class="actions"><button class="btn primary wide" id="freeze-save">' + (online ? 'Save and leave' : 'Freeze and leave') + '</button><button class="btn wide" data-close>Keep playing</button></div>', { center: true });
+    $('#freeze-save', box.el).addEventListener('click', () => {
+      try {
+        if (F) {
+          if (!F.hooks.freeze()) throw new Error('No active table');
+        } else {
+          if (!G || G.phase === 'over' || G.phase === 'idle') throw new Error('No active game');
+          const active = JSON.parse(localStorage.getItem(KEY_GAME));
+          if (active && active.id !== G.id) throw new Error('Another active game');
+          tick();
+          freezer.add({ kind: 'solo', names: Array.from(R.NAMES), scores: G.scores.slice(), state: G, resumeKey: G.id });
+          localStorage.removeItem(KEY_GAME);
+          halt();
+          G = null; // visibilitychange/pagehide must not put it back
+        }
+        location.assign(KEEPER + '?playedFreezer=1');
+      } catch (e) {
+        $('#freeze-error', box.el).textContent = 'Couldn’t finish saving. Check this device’s storage and try again.';
+      }
+    });
+  }
+
   function showMenu() {
     const sw = (id, on, title, note) => '<div class="row"><span id="' + id + '-l">' + title + '<small>' + note + '</small></span><button class="switch" role="switch" id="' + id + '" aria-labelledby="' + id + '-l" aria-checked="' + on + '"></button></div>';
     const sh = openSheet(headHtml('Menu') +
@@ -814,6 +862,7 @@
       sw('sw-fast', prefs.fast, 'Fast play', 'Shorter pauses between plays.') +
       sw('sw-sound', prefs.sound, 'Sound', 'Soft card and bid sounds.') +
       (F ? '<button class="row" id="mn-table"><span>' + esc(F.hooks.menu().title) + '<small>' + esc(F.hooks.menu().note) + '</small></span><span class="go">' + CHEVRON + '</span></button>' : '') +
+      (G && G.phase !== 'over' ? '<button class="row" id="mn-freeze"><span>' + (F && F.link.kind === 'net' ? 'Freeze online game' : 'Freeze game') + '</span><span class="go">' + CHEVRON + '</span></button>' : '') +
       '<a class="row" href="' + KEEPER + '"><span>Score keeper<small>' + (F ? 'Leave the table open.' : 'Resume this game later.') + '</small></span><span class="go">' + CHEVRON + '</span></a>' +
       '<div class="actions"><button class="btn wide" id="mn-rules">How to play</button><button class="btn wide" id="mn-scores">Scores</button>' +
       '<button class="btn wide" id="mn-new">' + (F ? 'Leave the table' : 'Start a new game') + '</button><button class="btn primary wide" data-close>Back to the table</button></div>');
@@ -830,6 +879,9 @@
     bind('sw-confirm', 'confirm');
     bind('sw-fast', 'fast');
     bind('sw-sound', 'sound');
+    const freezeBtn = $('#mn-freeze', sh.el);
+    if (freezeBtn) freezeBtn.addEventListener('click', () => confirmFreeze(sh));
+
     $('#mn-rules', sh.el).addEventListener('click', () => { sh.close(); showRules(); });
     $('#mn-scores', sh.el).addEventListener('click', () => { sh.close(); showScores(); });
     if (F) $('#mn-table', sh.el).addEventListener('click', () => { sh.close(); F.hooks.manage(); });
@@ -1946,7 +1998,18 @@
     setTimeout(() => app.classList.remove('deaf'), 400);
   }
 
-  self.Play = { enter, exit, openSheet, headHtml, esc, unlock: Snd.unlock, seated: () => !!F, stuck, mustWinByBid: () => store.get(KEY_MUST_WIN_BY_BID) === true };
+  function thawSolo(row) {
+    const g = row.state;
+    if (!g || typeof g.id !== 'string' || g.v !== 1 || !Array.isArray(g.log) || !Array.isArray(g.scores) ||
+        !['deal', 'bid', 'nest', 'play', 'score', 'scored'].includes(g.phase)) throw new Error('Wrong game');
+    const active = JSON.parse(localStorage.getItem(KEY_GAME));
+    if (active && (active.phase === 'over' || JSON.stringify(active) !== JSON.stringify(g))) throw new Error('Active solo game');
+    localStorage.setItem(KEY_GAME, JSON.stringify(g));
+    begin(g);
+    try { freezer.drop(row.id); } catch (e) { /* backup retained */ }
+  }
+
+  self.Play = { enter, exit, freezer, thawSolo, openSheet, headHtml, esc, unlock: Snd.unlock, seated: () => !!F, stuck, mustWinByBid: () => store.get(KEY_MUST_WIN_BY_BID) === true };
 
   /* ---------- Input ---------- */
 

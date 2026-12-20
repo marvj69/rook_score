@@ -442,12 +442,12 @@ function openSheetModal(modalId, closeFn) {
   openModal(modalId);
   ensureStatsSheetGesture(modalId, closeFn);
 }
-function openSavedGamesModal() {
+function openSavedGamesModal(tabType = "completed") {
   cancelSheetClose("savedGamesModal");
   // Open first: the list's scroll position can only be reset while the sheet is displayed.
   openModal("savedGamesModal");
   updateGamesCount();
-  switchGamesTab('completed'); // Default to completed games
+  switchGamesTab(tabType);
   ensureStatsSheetGesture("savedGamesModal", closeSavedGamesModal);
 }
 function closeSavedGamesModal() { closeSheetModal("savedGamesModal"); }

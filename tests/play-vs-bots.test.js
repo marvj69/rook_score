@@ -343,7 +343,7 @@ test('the page shares only its own keys and the three settings it reads with the
     'customDemColor', 'customUsColor', 'localOnly:botGame', 'localOnly:botGameOutbox', 'localOnly:botGamePrefs',
     // A table of friends: the game handed to the keeper, and what this device keeps about its tables.
     'localOnly:friendGameOutbox', 'localOnly:friendsDevice', 'localOnly:friendsFiled', 'localOnly:friendsName',
-    'localOnly:friendsRooms', 'localOnly:friendsSeat', 'localOnly:friendsTable', 'rookMustWinByBid',
+    'localOnly:friendsRooms', 'localOnly:friendsSeat', 'localOnly:friendsTable', 'localOnly:playedRookFreezer', 'rookMustWinByBid',
   ]);
   for (const key of keys) assert.equal(isRookAppStorageKey(key), true, key);
   assert.match(sources, new RegExp(`KEY_GAME = '${inApp('BOT_GAME_IN_PROGRESS_KEY')}'`));
@@ -365,7 +365,8 @@ test('play.html is built from its sources, stands alone, and ships with the rele
   assert.match(page, /<a class="home-back" href="\.\/">/);
   assert.match(page, /<link rel="manifest" href="manifest\.json">/);
   // The table for friends lives on this page too: its rules, the line to the server, the invite code and the lobby.
-  assert.ok(Buffer.byteLength(page) < 180000, `play.html is ${Buffer.byteLength(page)} bytes`);
+  // Includes the device-local played-game freezer and a clear exit back to the Scorekeeper.
+  assert.ok(Buffer.byteLength(page) < 186000, `play.html is ${Buffer.byteLength(page)} bytes`);
 
   // The table is laid out for an upright phone. Held sideways it steps aside and says so; the opening screen stays.
   assert.match(page, /<\/div>\s*<section id="upright" class="upright"[^>]*>[\s\S]*?<a class="link" href="\.\/">Back to the score keeper<\/a>\s*<\/section>/);
