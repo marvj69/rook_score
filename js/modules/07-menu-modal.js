@@ -515,7 +515,9 @@ function showNoticeModal(message, options = {}) {
 function closeNoticeModal() { closeModal("noticeModal"); }
 
 function openTeamSelectionModal() { populateTeamSelects(); openModal("teamSelectionModal"); }
+// Dismissing the prompt abandons the Save or Freeze that asked for names; whoever answers it reads pendingGameAction first.
 function closeTeamSelectionModal() {
+  pendingGameAction = null;
   closeModal("teamSelectionModal");
   // Save Game hides the game-over overlay before asking for names; bring it
   // back if the prompt is dismissed so Save, Rematch, and New Game stay reachable.
@@ -796,8 +798,6 @@ function handleResumeGameSubmit(event) {
 }
 
 function openSettingsModal() {
-  const mustWinToggle = document.getElementById("mustWinByBidToggle");
-  if (mustWinToggle) mustWinToggle.checked = !!getLocalStorage(MUST_WIN_BY_BID_KEY, false);
   const proToggleModal = document.getElementById("proModeToggleModal");
   if (proToggleModal) proToggleModal.checked = !!getLocalStorage(PRO_MODE_KEY, false);
 

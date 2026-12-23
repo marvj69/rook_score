@@ -517,7 +517,8 @@ function applyHistoryEdits(idx, edits, revertedEdit = null) {
   const updated = { ...rounds[idx] };
   const baseTotals = getBaseTotals();
   const previous = idx === 0 ? baseTotals : sanitizeTotals(rounds[idx - 1]?.runningTotals);
-  const originals = [];
+  // An object, not [field, value] pairs: Firestore refuses a list inside a list, and all syncing stops with it.
+  const originals = {};
   for (const [field, value] of edits) {
     const before = getHistoryCellValue(rounds[idx], field);
     if (before === value) continue;
@@ -532,11 +533,11 @@ function applyHistoryEdits(idx, edits, revertedEdit = null) {
       showWarningToast(error);
       return false;
     }
-    originals.push([field, before]);
+    originals[field] = before;
     if (field === "bid") updated.bidAmount = value;
     else updated[field + "Points"] = value - previous[field];
   }
-  if (!originals.length) {
+  if (!Object.keys(originals).length) {
     cancelHistoryEdit();
     return true;
   }
@@ -669,11 +670,12 @@ function renderHistoryCard() {
             const bidContent = round.biddingTeam === "us"
               ? `<div class="flex items-center justify-center gap-1"><span class="text-gray-800 dark:text-white">←</span>${bidInput}</div>`
               : `<div class="flex items-center justify-center gap-1">${bidInput}<span class="text-gray-800 dark:text-white">→</span></div>`;
+            // No inputmode on the totals: the iPhone's numeric pad has no minus key, and a total can be negative.
             const usScoreContent = isHistoryCellEditing(idx, "us")
-              ? `<input id="history-edit-${idx}-us" type="number" inputmode="numeric" class="w-full bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-left text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${usValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'us')" onblur="commitHistoryEdit(${idx}, 'us', this.value)" />`
+              ? `<input id="history-edit-${idx}-us" type="number" class="w-full bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-left text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${usValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'us')" onblur="commitHistoryEdit(${idx}, 'us', this.value)" />`
               : `<button type="button" class="history-edit-cell w-full text-left text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 rounded" onclick="startHistoryEdit(${idx}, 'us')" aria-label="Edit ${labelUsAttr} score for round ${idx + 1}">${usValue}</button>`;
             const demScoreContent = isHistoryCellEditing(idx, "dem")
-              ? `<input id="history-edit-${idx}-dem" type="number" inputmode="numeric" class="w-full bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-right text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${demValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'dem')" onblur="commitHistoryEdit(${idx}, 'dem', this.value)" />`
+              ? `<input id="history-edit-${idx}-dem" type="number" class="w-full bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-right text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${demValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'dem')" onblur="commitHistoryEdit(${idx}, 'dem', this.value)" />`
               : `<button type="button" class="history-edit-cell w-full text-right text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 rounded" onclick="startHistoryEdit(${idx}, 'dem')" aria-label="Edit ${labelDemAttr} score for round ${idx + 1}">${demValue}</button>`;
             return `
               <div class="grid grid-cols-3 gap-2 p-2 bg-gray-50 dark:bg-gray-700 rounded-xl text-sm border border-gray-200 dark:border-gray-600 transition-shadow">
@@ -827,7 +829,7 @@ function renderReadOnlyGameDetails(game, originalIndex = null) {
   }).join("");
 
   const deleteButton = Number.isInteger(originalIndex)
-    ? `<button type="button" class="gd-action gd-action--danger" onclick="deleteViewedSavedGame(${originalIndex})">${LIBRARY_ICONS.trash}<span>Delete</span></button>`
+    ? `<button type="button" class="gd-action gd-action--danger" onclick="deleteViewedSavedGame(${shownGameRef(originalIndex, game)})">${LIBRARY_ICONS.trash}<span>Delete</span></button>`
     : "";
 
   return `

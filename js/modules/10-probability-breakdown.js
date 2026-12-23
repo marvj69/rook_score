@@ -350,9 +350,8 @@ function handleTeamSelectionSubmit(e) {
   }
 
   setCurrentGameTeams(usPlayers, demPlayers);
-  closeTeamSelectionModal();
   const pending = pendingGameAction;
-  pendingGameAction = null;
+  closeTeamSelectionModal();
   if (pending === "freeze") { confirmFreeze(); }
   else if (pending === "save") { handleManualSaveGame(); }
   else if (pending === "rematch") { openRematchDealerModal(); }

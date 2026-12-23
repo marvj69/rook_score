@@ -191,10 +191,15 @@ function statsHero(model) {
   </section>`;
 }
 
+// Which game a row opens: its place in the saved list, and its key in case cloud sync changes that list.
+function statsGameAttrs(index) {
+  return `data-open-game="${index}" data-game-key="${statsEsc(STATS_MODEL_CACHE.keys[index] ?? "")}"`;
+}
+
 function statsInsightAction(action) {
   if (!action) return "";
   if (action.entity) return `data-open-entity="${action.entity.kind}" data-entity-key="${statsEsc(action.entity.key)}"`;
-  if (action.game !== undefined) return `data-open-game="${action.game}"`;
+  if (action.game !== undefined) return statsGameAttrs(action.game);
   if (action.tab) return `data-stats-tab="${action.tab}"`;
   return "";
 }
@@ -454,7 +459,7 @@ const STATS_RECORD_UNITS = {
 };
 
 function statsRecordCard(record) {
-  const attrs = record.game !== undefined ? `data-open-game="${record.game}"` : record.entity ? `data-open-entity="${record.entity.kind}" data-entity-key="${statsEsc(record.entity.key)}"` : "";
+  const attrs = record.game !== undefined ? statsGameAttrs(record.game) : record.entity ? `data-open-entity="${record.entity.kind}" data-entity-key="${statsEsc(record.entity.key)}"` : "";
   const when = record.time ? statsFormatDate(record.time, { month: "short", day: "numeric", year: "numeric" }) : "";
   const tag = attrs ? "button" : "div";
   return `<${tag} ${tag === "button" ? 'type="button"' : ""} class="st-record" ${attrs}>
@@ -475,7 +480,7 @@ function statsGameRow(game) {
   const when = game.time ? statsFormatDate(game.time, { month: "short", day: "numeric" }) : "Undated";
   const upset = statsUi.gameList === "upsets" && game.winChance !== null ? `won with only ${Math.max(1, Math.round(game.winChance * 100))}% odds after hand ${game.winChanceHand}` : "";
   const facts = [upset, statsPlural(game.hands, "hand"), game.leadChanges ? statsPlural(game.leadChanges, "lead swap") : "", game.deficit >= STATS_CLOSE_MARGIN ? `from ${game.deficit} down` : ""].filter(Boolean).join(" · ");
-  return `<button type="button" class="st-game" data-open-game="${game.index}" aria-label="${statsEsc(`${topName} ${statsScore(topScore)}, ${otherName} ${statsScore(otherScore)}, ${when}. ${facts}`)}">
+  return `<button type="button" class="st-game" ${statsGameAttrs(game.index)} aria-label="${statsEsc(`${topName} ${statsScore(topScore)}, ${otherName} ${statsScore(otherScore)}, ${when}. ${facts}`)}">
     <span class="st-game__main"><span class="st-game__teams"><b>${statsEsc(topName)}</b> <i>${game.winner ? "beat" : "vs"}</i> ${statsEsc(otherName)}</span><span class="st-game__score">${statsEsc(statsScoreLine(topScore, otherScore))}</span><span class="st-game__meta">${statsEsc(when)} · ${statsEsc(facts)}</span></span>
     ${statsTrajectory(game.gaps)}
     ${statsIcon("chevron", "st-game__chev")}
@@ -636,7 +641,7 @@ function statsRenderProfile(model, entity) {
     ${statsTile("Upsets", String(entity.upsetWins), `won from under ${Math.round(STATS_UPSET_CHANCE * 100)}%`)}
   </div>`;
 
-  const recentGames = entity.results.slice(-5).reverse().map(result => `<button type="button" class="st-game st-game--compact" data-open-game="${result.index}" aria-label="${statsEsc(`${result.won ? "Won" : result.lost ? "Lost" : "Tied"} ${statsScore(result.pf)} to ${statsScore(result.pa)} against ${result.opponent}`)}">
+  const recentGames = entity.results.slice(-5).reverse().map(result => `<button type="button" class="st-game st-game--compact" ${statsGameAttrs(result.index)} aria-label="${statsEsc(`${result.won ? "Won" : result.lost ? "Lost" : "Tied"} ${statsScore(result.pf)} to ${statsScore(result.pa)} against ${result.opponent}`)}">
       <span class="st-form__chip st-form__chip--${result.won ? "w" : result.lost ? "l" : "t"}" aria-hidden="true">${result.won ? "W" : result.lost ? "L" : "T"}</span>
       <span class="st-game__main"><span class="st-game__teams">vs ${statsEsc(result.opponent)}</span><span class="st-game__meta">${statsEsc(result.time ? statsFormatDate(result.time, { month: "short", day: "numeric", year: "numeric" }) : "Undated")} · ${statsPlural(result.hands, "hand")}</span></span>
       <span class="st-game__score">${statsEsc(statsScoreLine(result.pf, result.pa))}</span>${statsIcon("chevron", "st-game__chev")}
@@ -815,8 +820,8 @@ function statsResetProfile() {
   if (target && target.isConnected && typeof target.focus === "function") target.focus({ preventScroll: true });
 }
 
-function statsOpenGame(index) {
-  if (typeof viewSavedGame === "function" && Number.isInteger(index)) viewSavedGame(index, { returnToLibrary: false });
+function statsOpenGame(index, key) {
+  if (typeof viewSavedGame === "function" && Number.isInteger(index)) viewSavedGame(index, { key, returnToLibrary: false });
 }
 
 function statsApplyControls({ view, metric, sort, entityMode, entityKey } = {}) {
@@ -865,7 +870,7 @@ function statsHandleClick(event) {
     return;
   }
   if (target.hasAttribute("data-open-game")) {
-    statsOpenGame(Number(target.getAttribute("data-open-game")));
+    statsOpenGame(Number(target.getAttribute("data-open-game")), target.getAttribute("data-game-key") ?? undefined);
     return;
   }
   if (target.hasAttribute("data-rank-dir")) {

@@ -428,6 +428,7 @@ function buildGameModeChip(game) {
 }
 
 function buildSavedGameCard(game, originalIndex, position = 0, grouped = false) {
+  const ref = shownGameRef(originalIndex, game);
   const usDisplay = getGameTeamDisplay(game, 'us');
   const demDisplay = getGameTeamDisplay(game, 'dem');
   const finalTotals = sanitizeTotals(game.finalScore);
@@ -448,7 +449,7 @@ function buildSavedGameCard(game, originalIndex, position = 0, grouped = false) 
 
   return `
     <article class="game-card game-card--completed${getLibraryEnterClass(position)}" ${getLibraryCardStyle(position)}>
-      <button type="button" class="game-card__open" onclick="viewSavedGame(${originalIndex})" aria-label="${escapeAttribute(`View game details: ${summary}`)}"></button>
+      <button type="button" class="game-card__open" onclick="viewSavedGame(${ref})" aria-label="${escapeAttribute(`View game details: ${summary}`)}"></button>
       <div class="game-card__meta">
         <span class="game-card__when">${escapeHtmlValue(when)}</span>
         ${facts ? `<span class="game-card__facts">${escapeHtmlValue(facts)}</span>` : ''}
@@ -466,12 +467,13 @@ function buildSavedGameCard(game, originalIndex, position = 0, grouped = false) 
           ${game.victoryMethod ? `<span class="game-chip game-chip--method">${escapeHtmlValue(game.victoryMethod)}</span>` : ''}
           ${hasWinner && margin ? `<span class="game-chip">Won by ${escapeHtmlValue(String(margin))}</span>` : ''}
         </div>
-        <button type="button" onclick="deleteSavedGame(${originalIndex}); event.stopPropagation();" class="game-card__icon-btn game-card__icon-btn--danger" aria-label="${escapeAttribute(`Delete game: ${usDisplay} vs ${demDisplay}`)}">${LIBRARY_ICONS.trash}</button>
+        <button type="button" onclick="deleteSavedGame(${ref}); event.stopPropagation();" class="game-card__icon-btn game-card__icon-btn--danger" aria-label="${escapeAttribute(`Delete game: ${usDisplay} vs ${demDisplay}`)}">${LIBRARY_ICONS.trash}</button>
       </div>
     </article>`;
 }
 
 function buildFreezerGameCard(game, originalIndex, position = 0) {
+  const ref = shownGameRef(originalIndex, game);
   const usDisplay = getGameTeamDisplay(game, 'us');
   const demDisplay = getGameTeamDisplay(game, 'dem');
   const finalTotals = sanitizeTotals(game.finalScore);
@@ -491,7 +493,7 @@ function buildFreezerGameCard(game, originalIndex, position = 0) {
 
   return `
     <article class="game-card game-card--frozen${getLibraryEnterClass(position)}" ${getLibraryCardStyle(position)}>
-      <button type="button" class="game-card__open" onclick="loadFreezerGame(${originalIndex})" aria-label="${escapeAttribute(`Resume frozen game: ${usDisplay} ${usScore}, ${demDisplay} ${demScore}`)}"></button>
+      <button type="button" class="game-card__open" onclick="loadFreezerGame(${ref})" aria-label="${escapeAttribute(`Resume frozen game: ${usDisplay} ${usScore}, ${demDisplay} ${demScore}`)}"></button>
       <div class="game-card__meta">
         <span class="game-card__when game-card__when--frozen"><span class="game-card__meta-icon">${LIBRARY_ICONS.snowflake}</span>Frozen ${escapeHtmlValue(frozenAgo)}</span>
         ${facts ? `<span class="game-card__facts">${escapeHtmlValue(facts)}</span>` : ''}
@@ -507,8 +509,8 @@ function buildFreezerGameCard(game, originalIndex, position = 0) {
           <span class="game-chip game-chip--lead">${escapeHtmlValue(leadInfo)}</span>
           ${lastBid ? `<span class="game-chip">Bid ${escapeHtmlValue(lastBid)}</span>` : ''}
         </div>
-        <button type="button" onclick="deleteFreezerGame(${originalIndex}); event.stopPropagation();" class="game-card__icon-btn game-card__icon-btn--danger" aria-label="${escapeAttribute(`Delete frozen game: ${usDisplay} vs ${demDisplay}`)}">${LIBRARY_ICONS.trash}</button>
-        <button type="button" onclick="loadFreezerGame(${originalIndex}); event.stopPropagation();" class="game-card__resume" aria-label="${escapeAttribute(`Resume ${usDisplay} vs ${demDisplay}`)}">${LIBRARY_ICONS.play}<span>Resume</span></button>
+        <button type="button" onclick="deleteFreezerGame(${ref}); event.stopPropagation();" class="game-card__icon-btn game-card__icon-btn--danger" aria-label="${escapeAttribute(`Delete frozen game: ${usDisplay} vs ${demDisplay}`)}">${LIBRARY_ICONS.trash}</button>
+        <button type="button" onclick="loadFreezerGame(${ref}); event.stopPropagation();" class="game-card__resume" aria-label="${escapeAttribute(`Resume ${usDisplay} vs ${demDisplay}`)}">${LIBRARY_ICONS.play}<span>Resume</span></button>
       </div>
     </article>`;
 }

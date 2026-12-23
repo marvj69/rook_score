@@ -227,7 +227,7 @@ function buildHomeFrozenGameCard(entry) {
   const demName = getGameTeamDisplay(game, "dem");
   const when = time ? `Frozen ${formatLibraryAgo(stamp)}` : "Frozen";
   return `
-    <button type="button" class="home-card home-card--frozen" onclick="homeResumeFrozenGame(${index})" aria-label="Resume frozen game: ${escapeAttribute(usName)} ${totals.us}, ${escapeAttribute(demName)} ${totals.dem}">
+    <button type="button" class="home-card home-card--frozen" onclick="homeResumeFrozenGame(${shownGameRef(index, game)})" aria-label="Resume frozen game: ${escapeAttribute(usName)} ${totals.us}, ${escapeAttribute(demName)} ${totals.dem}">
       <span class="home-card__eyebrow"><svg class="ui-icon" aria-hidden="true"><use href="#dialog-icon-snowflake"/></svg>Pick up where you left off</span>
       ${buildHomeScoreLine(usName, totals.us, demName, totals.dem)}
       <span class="home-card__foot">
@@ -245,7 +245,7 @@ function buildHomeLastGameCard(entry) {
   const winner = game.winner === "us" || game.winner === "dem" ? game.winner : null;
   const when = time ? formatLibraryAgo(stamp) : "";
   return `
-    <button type="button" class="home-card home-card--recent" onclick="homeViewLastGame(${index})" aria-label="Last game: ${escapeAttribute(usName)} ${totals.us}, ${escapeAttribute(demName)} ${totals.dem}">
+    <button type="button" class="home-card home-card--recent" onclick="homeViewLastGame(${shownGameRef(index, game)})" aria-label="Last game: ${escapeAttribute(usName)} ${totals.us}, ${escapeAttribute(demName)} ${totals.dem}">
       <span class="home-card__eyebrow"><svg class="ui-icon" aria-hidden="true"><use href="#dialog-icon-trophy"/></svg>Last game${when ? ` · ${escapeHtmlValue(when)}` : ""}</span>
       ${buildHomeScoreLine(usName, totals.us, demName, totals.dem, { winner })}
     </button>`;
@@ -335,13 +335,12 @@ function homeStartNewGame() {
   );
 }
 
-function homeResumeFrozenGame(index) {
-  // With nothing on the scoreboard there is nothing to replace, so skip the confirmation.
-  loadFreezerGame(index, { confirm: hasActiveGame() });
+function homeResumeFrozenGame(index, shown) {
+  loadFreezerGame(index, shown); // Asks first only when there is a game on the scoreboard to replace
 }
 
-function homeViewLastGame(index) {
-  viewSavedGame(index, { returnToLibrary: false });
+function homeViewLastGame(index, shown) {
+  viewSavedGame(index, { ...shown, returnToLibrary: false });
 }
 
 // --- Onboarding ---

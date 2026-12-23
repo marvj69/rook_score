@@ -450,6 +450,16 @@ function replaceAppStorage(entries, storage = localStorage) {
   return { previousEntries, importedEntries: nextEntries };
 }
 
+// Restoring a backup is asking for its games back. Stamped as restored now, they are newer than the record
+// of any delete made since the backup, so the next cloud merge keeps them.
+function stampRestoredGames(entries, restoredAt = new Date().toISOString()) {
+  return entries.map(entry => {
+    const games = /^(saved|freezer)Games$/.test(entry.key) && deserializeGameDataStorageValue(entry.value);
+    if (!Array.isArray(games)) return entry;
+    return { ...entry, value: JSON.stringify(games.map(game => (game && typeof game === "object" ? { ...game, restoredAt } : game))) };
+  });
+}
+
 function deserializeGameDataStorageValue(raw) {
   if (!shouldAttemptJsonParse(raw)) return raw;
   try {
@@ -485,8 +495,6 @@ function rehydrateImportedGameData() {
   initializeCustomThemeColors();
   loadCurrentGameState();
 
-  const mustWinToggle = document.getElementById("mustWinByBidToggle");
-  if (mustWinToggle) mustWinToggle.checked = Boolean(getLocalStorage(MUST_WIN_BY_BID_KEY, false));
   const proModeEnabled = Boolean(getLocalStorage(PRO_MODE_KEY, false));
   updateProModeUI(proModeEnabled);
   loadSettings();
@@ -550,7 +558,7 @@ async function importGameData(input) {
       throw new Error("The selected file is too large.");
     }
     const imported = parseGameDataImport(await readGameDataFile(file));
-    const { previousEntries } = replaceAppStorage(imported.storage);
+    const { previousEntries } = replaceAppStorage(stampRestoredGames(imported.storage));
     rehydrateImportedGameData();
     const restoredEntries = getAppStorageEntries();
     setGameDataTransferStatus(`Imported ${restoredEntries.length} saved data items.`);

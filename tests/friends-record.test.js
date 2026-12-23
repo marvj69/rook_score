@@ -568,7 +568,7 @@ test('a game with a bot at the table is saved and shown, and counts nowhere', as
   // The library shows both with the badge and finds them by it.
   for (const [index, record] of [[1, withBots], [2, filledIn]]) {
     assert.match(buildSavedGameCard(record, index), /<span class="game-chip game-chip--bots">vs bots<\/span>/);
-    assert.match(buildSavedGameCard(record, index), new RegExp(`viewSavedGame\\(${index}\\)`));
+    assert.match(buildSavedGameCard(record, index), new RegExp(`viewSavedGame\\(${index},`));
     assert.match(renderReadOnlyGameDetails(record, index), /game-chip--bots/);
     assert.match(inApp('getLibrarySearchText')(record), /vs bots/);
   }

@@ -1,12 +1,14 @@
 "use strict";
 
 // --- Settings Loading ---
+const RULE_SWITCHES = [["mustWinByBidToggle", MUST_WIN_BY_BID_KEY], ["misdealHandlingToggle", MISDEAL_HANDLING_KEY]];
+
 function loadSettings() {
-  // Load misdeal handling setting
-  const misdealToggle = document.getElementById("misdealHandlingToggle");
-  if (misdealToggle) {
-    misdealToggle.checked = !!getLocalStorage(MISDEAL_HANDLING_KEY, false);
-  }
+  // Exporting saves every settings control as it stands, so each must show what is stored from the start.
+  RULE_SWITCHES.forEach(([id, key]) => {
+    const toggle = document.getElementById(id);
+    if (toggle) toggle.checked = !!getLocalStorage(key, false);
+  });
 
   updateExperimentalFeaturesUI(isExperimentalFeaturesEnabled());
 

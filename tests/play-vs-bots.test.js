@@ -239,7 +239,7 @@ test('bot games show in the library with a badge and can be found by it', () => 
   const card = buildSavedGameCard(record, 3);
   assert.match(card, /<span class="game-chip game-chip--bots">vs bots<\/span>/);
   assert.match(card, /Juno &amp; You/);
-  assert.match(card, /viewSavedGame\(3\)/);
+  assert.match(card, /viewSavedGame\(3,/);
   assert.match(card, new RegExp(record.victoryMethod));
   assert.doesNotMatch(buildSavedGameCard(tableGame, 0), /game-chip--bots/);
 
@@ -456,4 +456,77 @@ test('Pro Mode reveals both Play Rook entries and hides them again without chang
   }
   assert.match(read('index.html').match(/<style id="rook-startup-styles">([\s\S]*?)<\/style>/)[1],
     /\.home-tile\[data-pro-play-rook\]\[hidden\][^{]*\{display:none\s*!important/);
+});
+
+test('a table page the browser brings back never saves its old game over a newer one', () => {
+  const ui = read('play/ui.js');
+  const context = vm.createContext({
+    KEY_GAME: 'localOnly:botGame', F: null, G: null, atHome: true, resumed: null, exits: 0, tick() {},
+    localStorage: { data: {}, getItem(k) { return k in this.data ? this.data[k] : null; }, setItem(k, v) { if (this.full) throw new Error('full'); this.data[k] = String(v); }, removeItem(k) { delete this.data[k]; } },
+    $: () => ({ classList: { contains: () => !vm.runInContext('atHome', context) } }),
+    syncHome(saved) { context.resumed = saved; },
+  });
+  const cut = (from, to) => ui.slice(ui.indexOf(from), ui.indexOf(to, ui.indexOf(from)));
+  vm.runInContext(cut('  const store = {', '  // Both stay on this device') + cut('  let seen = null;', '  /* A finished game goes to') +
+    cut('  function offerStored() {', '\n\n') + 'function exit() { exits++; G = null; atHome = true; offerStored(); }', context);
+  const run = code => vm.runInContext(code, context);
+  const stored = () => JSON.parse(context.localStorage.getItem('localOnly:botGame'));
+  const game = (handNo, extra) => ({ v: 1, id: 'g1', log: [], scores: [handNo * 10, 0], phase: 'bid', handNo, ...extra });
+
+  context.first = game(1);
+  run('G = first; atHome = false');
+  assert.equal(run('save()'), true);
+  run('G.handNo = 2');
+  assert.equal(run('save()'), true, 'its own game goes on being saved');
+  assert.equal(stored().handNo, 2);
+
+  // The same game was played on from another page.
+  context.localStorage.setItem('localOnly:botGame', JSON.stringify(game(4)));
+  assert.equal(run('save()'), false);
+  assert.equal(stored().handNo, 4, 'the newer game is untouched');
+  assert.equal(run('G'), null);
+  assert.equal(context.resumed.handNo, 4, 'and is the one offered');
+
+  // It was finished and filed elsewhere: it is not brought back.
+  run('G = first; atHome = false');
+  context.localStorage.removeItem('localOnly:botGame');
+  assert.equal(run('save()'), false);
+  assert.equal(stored(), null);
+  assert.equal(context.resumed, null);
+
+  // On the opening screen only the offer changes, so a lobby open over it stays.
+  const exits = context.exits;
+  context.localStorage.setItem('localOnly:botGame', JSON.stringify(game(3)));
+  assert.equal(run('outdated()'), true);
+  assert.equal(context.exits, exits);
+  assert.equal(context.resumed.handNo, 3);
+
+  // A device too full to store the game does not make this page's own copy look old.
+  run('G = first; atHome = false; keep(G)');
+  context.localStorage.full = true;
+  run('G.handNo = 9');
+  assert.equal(run('save()'), true);
+  assert.equal(run('G.handNo'), 9);
+  assert.match(ui, /addEventListener\('pageshow', e => \{ if \(e\.persisted\) outdated\(\); \}\);/);
+});
+
+test('a shared phone that slept through a deal is covered before the new hand shows', () => {
+  const ui = read('play/ui.js');
+  const snap = ui.slice(ui.indexOf('  function snap(v)'), ui.indexOf('  function showMissed(last)'));
+  const look = (view, table = {}, held = {}) => {
+    const context = vm.createContext({
+      draws: 0, F: { gameNo: 1, mine: [0, 1], me: 0, cover: false, hooks: { owed: () => false }, summed: 5, ...table },
+      G: { handNo: 1, phase: 'scored', seen: 5, ...held }, ui: {},
+      hideCards() {}, place() { context.draws++; }, render() {}, setHint() {}, unveil() {}, eventAt: () => null,
+      S: { build: v => ({ phase: v.phase, handNo: v.handNo, seen: v.seq }) },
+      v: { phase: 'bid', gameNo: 1, handNo: 1, events: [], seq: 9, from: 0, ...view },
+    });
+    vm.runInContext(snap + '\nsnap(v);', context);
+    return { cover: context.F.cover, draws: context.draws };
+  };
+  assert.deepEqual(look({ handNo: 2 }), { cover: true, draws: 0 }, 'the next hand was dealt');
+  assert.deepEqual(look({ gameNo: 2 }), { cover: true, draws: 0 }, 'the next game was dealt');
+  assert.deepEqual(look({ handNo: 1 }, {}, { phase: 'play' }), { cover: false, draws: 1 }, 'the same hand stays with whoever holds the phone');
+  assert.deepEqual(look({ handNo: 1, phase: 'scored' }), { cover: false, draws: 1 }, 'a hand summary is for everyone');
+  assert.deepEqual(look({ handNo: 2 }, { mine: [0] }), { cover: false, draws: 1 }, 'a phone with one player needs no cover');
 });

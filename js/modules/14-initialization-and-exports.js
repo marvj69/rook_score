@@ -143,7 +143,7 @@ function initializeRookApp() {
   }
 
   // These two used to be saved only when Settings was closed, so a toggle followed by a closed app lost it.
-  [["mustWinByBidToggle", MUST_WIN_BY_BID_KEY], ["misdealHandlingToggle", MISDEAL_HANDLING_KEY]].forEach(([id, key]) => {
+  RULE_SWITCHES.forEach(([id, key]) => {
     document.getElementById(id)?.addEventListener("change", event => {
       setLocalStorage(key, event.target.checked);
       scheduleRender();
@@ -324,7 +324,6 @@ function handleTeamSelectionCancel() {
       { title: "Erase this game?", confirmLabel: "Erase game", cancelLabel: "Keep game", tone: "danger" }
     );
   } else {
-    pendingGameAction = null;
     closeTeamSelectionModal();
   }
 }
