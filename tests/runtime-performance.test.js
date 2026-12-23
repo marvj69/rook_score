@@ -418,17 +418,17 @@ for (const bundled of [false, true]) {
     app.document.getElementById('gameSearchInput').value = 'zelda';
     app.run('renderGamesWithFilter()');
     assert.equal(cards(), 1);
-    assert.match(list.innerHTML, /viewSavedGame\(90\)/);
+    assert.match(list.innerHTML, /viewSavedGame\(90,/);
     assert.equal(scroller.scrollTop, 0);
 
     // Oldest-first sort reaches the end of the list with no duplicate cards.
     app.document.getElementById('gameSearchInput').value = '';
     app.document.getElementById('gameSortSelect').value = 'oldest';
     app.run('renderGamesWithFilter()');
-    assert.match(list.innerHTML, /viewSavedGame\(99\)/);
+    assert.match(list.innerHTML, /viewSavedGame\(99,/);
     for (let i = 0; i < 5; i++) { scroller.scrollTop = 1e6; app.run('loadMoreLibraryGames()'); }
     assert.equal(cards(), 100);
-    assert.equal(new Set(list.innerHTML.match(/viewSavedGame\(\d+\)/g)).size, 100);
+    assert.equal(new Set(list.innerHTML.match(/viewSavedGame\(\d+,/g)).size, 100);
   });
 
   test(`${label}: saving games refreshes cached library search text`, () => {
@@ -1299,4 +1299,273 @@ test('legacy team migration creates independent own entries', () => {
   const app = createRuntime(true);
   assert.equal(app.run("Object.getPrototypeOf(normalizeTeamsStorage({ 'Ann & Bo': {wins: 1} }).data)"), null);
   assert.equal(app.run("Object.hasOwn(normalizeTeamsStorage({ 'Ann & Bo': {wins: 1} }).data, 'ann||bo')"), true);
+});
+
+// The worker with its cache storage and network replaced: what a page gets, and what ends up stored.
+function createWorkerRuntime() {
+  const base = 'https://marvj69.github.io/rook_score/';
+  const network = { online: true, asked: [] };
+  const caches = new Map();
+  const href = request => new URL(typeof request === 'string' ? request : request.url, base).href;
+  const fetchFile = async request => {
+    network.asked.push(href(request));
+    if (!network.online) throw new TypeError('Failed to fetch');
+    return { from: 'network', url: href(request), ok: true, type: 'basic', clone() { return this; } };
+  };
+  const listeners = {};
+  const waiting = [];
+  vm.runInNewContext(read('service-worker.js'), {
+    URL, Promise, console,
+    Request: class { constructor(url) { this.url = new URL(url, base).href; } },
+    Response: { error: () => ({ from: 'refused' }) },
+    fetch: fetchFile,
+    self: {
+      location: new URL(base), registration: { scope: base }, clients: { claim() {} },
+      addEventListener: (name, callback) => { listeners[name] = callback; },
+    },
+    caches: {
+      keys: async () => [...caches.keys()],
+      delete: async name => caches.delete(name),
+      open: async name => {
+        if (!caches.has(name)) caches.set(name, new Map());
+        const files = caches.get(name);
+        return {
+          match: async request => files.get(href(request)),
+          put: async (request, response) => { files.set(href(request), response); },
+          addAll: async requests => {
+            const got = await Promise.all(requests.map(fetchFile));
+            requests.forEach((request, i) => files.set(href(request), { ...got[i], from: 'cache' }));
+          },
+        };
+      },
+    },
+  });
+  const settle = async () => { while (waiting.length) await waiting.shift(); };
+  return {
+    network, caches, settle,
+    install: async () => { listeners.install({ waitUntil: promise => waiting.push(promise) }); await settle(); },
+    get: (file, mode = 'no-cors') => new Promise((resolve, reject) => {
+      listeners.fetch({
+        request: { method: 'GET', mode, url: base + file },
+        respondWith: promise => Promise.resolve(promise).then(resolve, reject),
+        waitUntil: promise => waiting.push(promise),
+      });
+    }),
+  };
+}
+
+test('the app survives another app on the shared origin deleting its cache', async () => {
+  const worker = createWorkerRuntime();
+  await worker.install();
+  const installed = [...worker.caches.values()][0].size;
+  assert.equal((await worker.get('js/app.bundle.js')).from, 'cache');
+
+  worker.caches.clear();
+  worker.network.asked = [];
+  const [page, code] = await Promise.all([worker.get('', 'navigate'), worker.get('js/app.bundle.js')]);
+  assert.deepEqual([page.from, code.from], ['network', 'network'], 'the app still starts');
+  await worker.settle();
+  assert.equal([...worker.caches.values()][0].size, installed, 'the whole release is stored again');
+
+  worker.network.online = false;
+  assert.equal((await worker.get('', 'navigate')).from, 'cache', 'and opens offline from then on');
+  assert.equal((await worker.get('js/app.bundle.js')).from, 'cache');
+
+  // Deleted while offline: nothing to give, and nothing half stored to be mistaken for a release later.
+  worker.caches.clear();
+  await assert.rejects(worker.get('js/app.bundle.js'), /Failed to fetch/);
+  await worker.settle();
+  assert.equal([...worker.caches.values()].every(files => files.size === 0), true);
+  worker.network.online = true;
+  assert.equal((await worker.get('js/app.bundle.js')).from, 'network');
+  await worker.settle();
+  assert.equal([...worker.caches.values()][0].size, installed);
+});
+
+test('a single file missing beside a stored shell is refused, never taken from another release', async () => {
+  const worker = createWorkerRuntime();
+  await worker.install();
+  [...worker.caches.values()][0].delete('https://marvj69.github.io/rook_score/js/stats.bundle.js');
+  worker.network.asked = [];
+  assert.equal((await worker.get('js/stats.bundle.js')).from, 'refused');
+  assert.deepEqual(worker.network.asked, []);
+});
+
+const hasListInList = value => (Array.isArray(value)
+  ? value.some(item => Array.isArray(item) || hasListInList(item))
+  : Boolean(value) && typeof value === 'object' && Object.values(value).some(hasListInList));
+const historyWinGame = app => {
+  app.run(`updateState({ rounds: recalcRunningTotals([
+    { biddingTeam: 'us', bidAmount: 120, usPoints: 180, demPoints: 0 },
+    { biddingTeam: 'us', bidAmount: 120, usPoints: 180, demPoints: 0 },
+    { biddingTeam: 'us', bidAmount: 120, usPoints: 130, demPoints: 50 },
+  ], { us: 0, dem: 0 }) });`);
+  return app.run('JSON.stringify(state.rounds)');
+};
+
+test('a game won by a History correction can be stored in the cloud, which refuses a list inside a list', () => {
+  const app = createRuntime(true);
+  const original = historyWinGame(app);
+  app.run("applyHistoryEdits(2, [['bid', 130], ['us', 500]])");
+  assert.equal(app.run('state.gameOver'), true);
+  assert.equal(hasListInList(JSON.parse(app.localStorage.getItem('activeGameState'))), false);
+  app.run('handleGameOverFixClick()');
+  assert.equal(app.run('state.gameOver'), false);
+  assert.equal(app.run('JSON.stringify(state.rounds)'), original);
+
+  // A game an older build left in the refused shape is put right when the app opens, before any sync.
+  app.run("applyHistoryEdits(2, [['us', 500]])");
+  const stored = JSON.parse(app.localStorage.getItem('activeGameState'));
+  stored.winningHistoryEdit.values = Object.entries(stored.winningHistoryEdit.values);
+  assert.equal(hasListInList(stored), true);
+  app.localStorage.setItem('activeGameState', JSON.stringify(stored));
+  app.run('loadCurrentGameState()');
+  assert.equal(hasListInList(JSON.parse(app.localStorage.getItem('activeGameState'))), false);
+  app.run('handleGameOverFixClick()');
+  assert.equal(app.run('JSON.stringify(state.rounds)'), original);
+});
+
+test('History totals open a keyboard that has a minus key', () => {
+  const app = createRuntime(true);
+  historyWinGame(app);
+  for (const field of ['us', 'dem']) {
+    app.run(`updateState({ historyEdit: { idx: 1, field: '${field}' } })`);
+    const input = app.run('renderHistoryCard()').match(new RegExp(`<input id="history-edit-1-${field}"[^>]*>`))[0];
+    assert.match(input, /type="number"/);
+    assert.doesNotMatch(input, /inputmode/);
+  }
+});
+
+const libraryGame = (id, us, dem, extra = {}) => ({
+  id, timestamp: `2026-12-0${id.length}T10:00:00.000Z`, winner: 'us', finalScore: { us, dem }, rounds: [],
+  usTeamName: `${id}-Ann & Bo`, demTeamName: `${id}-Cy & Di`, usName: `${id}-Ann & Bo`, demName: `${id}-Cy & Di`,
+  usPlayers: [`${id}-Ann`, 'Bo'], demPlayers: [`${id}-Cy`, 'Di'], ...extra,
+});
+// The handler a card's button was drawn with, as the browser would run it.
+const drawnHandler = (html, name) => html.match(new RegExp(`onclick="(${name}\\([^"]*\\))`))[1]
+  .replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&');
+
+test('Library and Home buttons act on the game they were drawn for after sync changes the list', () => {
+  const app = createRuntime(true);
+  const games = [libraryGame('a', 520, 300), libraryGame('bb', 505, 410), libraryGame('ccc', 560, 120)];
+  const store = (key, list) => app.run(`setLocalStorage('${key}', ${JSON.stringify(list)})`);
+  app.run('event = { stopPropagation() {} }; dialog = null; toast = null; openConfirmationModal = (message, yes, no, options) => { dialog = { message, yes, title: options.title }; }; showWarningToast = text => { toast = text; };');
+  store('savedGames', games);
+  store('freezerGames', games);
+  const card = app.run("buildSavedGameCard(getLocalStorage('savedGames')[1], 1)");
+  const details = app.run("renderReadOnlyGameDetails(getLocalStorage('savedGames')[1], 1)");
+  const frozen = app.run("buildFreezerGameCard(getLocalStorage('freezerGames')[1], 1)");
+  const homeLast = app.run("buildHomeLastGameCard({ game: getLocalStorage('savedGames')[1], index: 1, time: 0 })");
+
+  // Another device removed the first game: every place in the list moves up by one.
+  store('savedGames', games.slice(1));
+  store('freezerGames', games.slice(1));
+  for (const [html, name] of [[card, 'deleteSavedGame'], [details, 'deleteViewedSavedGame'], [frozen, 'deleteFreezerGame']]) {
+    app.run('dialog = null');
+    app.run(drawnHandler(html, name));
+    assert.match(app.run('dialog.message'), /^bb-Ann & Bo 505–410 bb-Cy & Di\. This can't be undone\.$/, `${name} asks about the game on the card`);
+  }
+  app.run('dialog.yes()');
+  assert.deepEqual([...app.run("getLocalStorage('freezerGames').map(game => game.id)")], ['ccc']);
+  app.run(drawnHandler(card, 'viewSavedGame'));
+  assert.match(app.document.getElementById('viewSavedGameDetails').innerHTML, /bb-Ann/);
+  app.document.getElementById('viewSavedGameDetails').innerHTML = '';
+  app.run(drawnHandler(homeLast, 'homeViewLastGame'));
+  assert.match(app.document.getElementById('viewSavedGameDetails').innerHTML, /bb-Ann/);
+
+  // The game itself is gone: say so, and leave the others alone.
+  app.run('dialog = null');
+  app.run(drawnHandler(frozen, 'loadFreezerGame'));
+  assert.equal(app.run('toast'), 'This game is no longer in the library.');
+  assert.equal(app.run('dialog'), null);
+  assert.equal(app.run('state.usTeamName'), '');
+  assert.equal(app.run("getLocalStorage('freezerGames').length"), 1);
+});
+
+test('a game key with quotes or markup in it stays inside its button', () => {
+  const app = createRuntime(true);
+  const id = `x"'><img src=x onerror=alert(1)>`;
+  app.run(`setLocalStorage('savedGames', ${JSON.stringify([libraryGame('a', 1, 2, { id })])})`);
+  const card = app.run("buildSavedGameCard(getLocalStorage('savedGames')[0], 0)");
+  assert.doesNotMatch(card, /<img/);
+  app.run(drawnHandler(card, 'viewSavedGame'));
+  assert.match(app.document.getElementById('viewSavedGameDetails').innerHTML, /a-Ann/);
+});
+
+test('games restored from a backup are newer than the record of their deletion', async () => {
+  const app = createRuntime(true);
+  app.run(`initializeTheme = initializeCustomThemeColors = () => {};
+    setLocalStorage('savedGames', ${JSON.stringify([libraryGame('a', 520, 300), libraryGame('bb', 505, 410)])});
+    setLocalStorage('freezerGames', ${JSON.stringify([libraryGame('ccc', 90, 40)])});`);
+  const backup = app.run('JSON.stringify(buildGameDataExport())');
+  app.run("deletedAt = Date.now(); recordRemovedGame('savedGames', getLocalStorage('savedGames')[0], deletedAt); setLocalStorage('savedGames', getLocalStorage('savedGames').slice(1));");
+  app.backup = backup;
+  assert.equal(await app.run(`importGameData({ files: [{ size: 1, text: async () => ${JSON.stringify(backup)} }], value: '' })`), true);
+  assert.deepEqual([...app.run("getLocalStorage('savedGames').map(game => game.id)")], ['a', 'bb']);
+  // Cloud sync keeps a game that is newer than its removal record (dropRemovedGames in js/firebase-init.js).
+  for (const list of ['savedGames', 'freezerGames']) {
+    assert.equal(app.run(`getLocalStorage('${list}').every(game => Date.parse(game.restoredAt) > 0 && getStoredGameTime(game) >= Date.parse(game.restoredAt))`), true);
+  }
+});
+
+test('exporting before Settings was opened leaves every rule as it was', () => {
+  const app = createRuntime(true);
+  app.run("setLocalStorage(MUST_WIN_BY_BID_KEY, true); setLocalStorage(MISDEAL_HANDLING_KEY, true); setLocalStorage(TABLE_TALK_PENALTY_TYPE_KEY, 'loseBid'); loadSettings(); saveSettings();");
+  assert.equal(app.run('getLocalStorage(MUST_WIN_BY_BID_KEY)'), true);
+  assert.equal(app.run('getLocalStorage(MISDEAL_HANDLING_KEY)'), true);
+  assert.equal(app.run('getLocalStorage(TABLE_TALK_PENALTY_TYPE_KEY)'), 'loseBid');
+});
+
+test('voice says a game is saved only when it is, and a dismissed prompt is forgotten', async () => {
+  const app = createRuntime(true);
+  app.loadVoice();
+  app.run('openTeamSelectionModal = () => {}; openHomeScreen = () => {}; showNoticeModal = () => {}; said = []; reportVoiceScoreOutcome = (text, tone) => { said.push([text, tone]); };');
+  historyWinGame(app);
+  app.run("applyHistoryEdits(2, [['us', 500]])");
+  const save = "applyVoiceScorePlan({ status: 'execute', summary: 'Game saved.', message: 'Game saved.', actions: [{ type: 'saveGame' }] })";
+  await app.run(save);
+  assert.deepEqual([...app.run('said.at(-1)')], ['Choose the teams to save this game.', 'info']);
+  assert.equal(app.run("getLocalStorage('savedGames', []).length"), 0);
+
+  // Dismissed with Escape or a tap beside it; naming the teams later in another game must not save that one.
+  app.run('closeTeamSelectionModal()');
+  assert.equal(app.run('pendingGameAction'), null);
+  app.run('handleGameOverFixClick()');
+  const hands = app.run('state.rounds.length');
+  await app.run("applyVoiceScorePlan({ status: 'execute', summary: 'Teams set.', actions: [{ type: 'setTeams', usPlayers: ['Ann', 'Bo'], demPlayers: ['Cy', 'Di'] }] })");
+  assert.equal(app.run('state.usTeamName'), 'Ann & Bo');
+  assert.equal(app.run('state.rounds.length'), hands, 'the game in progress is still on the board');
+  assert.equal(app.run("getLocalStorage('savedGames', []).length"), 0);
+
+  // Answering the prompt still finishes the save, and then voice says so.
+  app.run("applyHistoryEdits(2, [['us', 500]])");
+  await app.run(save);
+  assert.deepEqual([...app.run('said.at(-1)')], ['Game saved.', 'success']);
+  assert.equal(app.run("getLocalStorage('savedGames', []).length"), 1);
+});
+
+test('naming the teams by voice finishes the save that asked for them', async () => {
+  const app = createRuntime(true);
+  app.loadVoice();
+  app.run('openTeamSelectionModal = () => {}; openHomeScreen = () => {};');
+  historyWinGame(app);
+  app.run("applyHistoryEdits(2, [['us', 500]])");
+  await app.run("applyVoiceScorePlan({ status: 'execute', actions: [{ type: 'saveGame' }] })");
+  await app.run("applyVoiceScorePlan({ status: 'execute', actions: [{ type: 'setTeams', usPlayers: ['Ann', 'Bo'], demPlayers: ['Cy', 'Di'] }] })");
+  assert.deepEqual([...app.run("getLocalStorage('savedGames', []).map(game => game.usTeamName)")], ['Ann & Bo']);
+});
+
+test('a hand typed in while voice was working it out is not recorded twice', async () => {
+  const app = createRuntime(true);
+  app.loadVoice();
+  const plan = "{ status: 'execute', summary: 'Scored.', actions: [{ type: 'scoreRound', biddingTeam: 'us', bidAmount: 120, points: 130, enterBidderPoints: true }] }";
+  const typed = "submitStructuredRound({ biddingTeam: 'us', bidAmount: 120, points: 130 })";
+  app.run(`said = []; reportVoiceScoreOutcome = (text, tone) => { said.push([text, tone]); }; heard = getVoiceScoreAppContext(); ${typed}`);
+  assert.equal(await app.run(`applyVoiceScorePlan(${plan}, heard)`), false);
+  assert.equal(app.run('state.rounds.length'), 1);
+  assert.deepEqual([...app.run('said.at(-1)')], ['The score changed meanwhile. Please say that again.', 'error']);
+  // Touching the bid buttons meanwhile is not a new score.
+  app.run("heard = getVoiceScoreAppContext(); updateState({ biddingTeam: 'dem' })");
+  assert.equal(await app.run(`applyVoiceScorePlan(${plan}, heard)`), true);
+  assert.equal(app.run('state.rounds.length'), 2);
 });

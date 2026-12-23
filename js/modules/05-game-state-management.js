@@ -321,6 +321,12 @@ function loadCurrentGameState() {
   clearTransientScoreInputs();
 
   if (loadedState && typeof loadedState === 'object' && !Array.isArray(loadedState)) {
+    // Older builds stored a winning correction as a list of lists, which cloud sync refuses.
+    const winningEdit = loadedState.winningHistoryEdit;
+    if (Array.isArray(winningEdit?.values)) {
+      winningEdit.values = Object.fromEntries(winningEdit.values.filter(Array.isArray));
+      setLocalStorage(ACTIVE_GAME_KEY, loadedState);
+    }
     // Ensure all DEFAULT_STATE keys are present, preferring loaded values
     const completeLoadedState = { ...DEFAULT_STATE, ...loadedState };
     const isRound = round => round && typeof round === "object" && !Array.isArray(round);

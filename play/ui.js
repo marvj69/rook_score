@@ -138,12 +138,36 @@
     if (G && clockAt && now > clockAt && now - clockAt < IDLE_MS) G.ms = (G.ms || 0) + (now - clockAt);
     clockAt = G && !document.hidden ? now : 0;
   }
+  /* The solo game as this page last read or wrote it. The browser can keep
+     this page asleep behind another one and bring it back with Back; if the
+     stored game has changed since, it was played on, finished or put away
+     elsewhere, and the copy held here is the old one. */
+  let seen = null;
+  const stored = () => { try { return localStorage.getItem(KEY_GAME); } catch (e) { return seen; } };
+  function keep(g) {
+    store.set(KEY_GAME, g);
+    seen = stored();
+  }
+  function drop() {
+    store.del(KEY_GAME);
+    seen = stored();
+  }
+  // Leaves an old copy for the opening screen, which offers the stored game. True when it had to.
+  function outdated() {
+    if (F || stored() === seen) return false;
+    if ($('#home').classList.contains('away')) exit();
+    else offerStored(); // the lobby may be open over the opening screen, and stays
+    return true;
+  }
+  // False when the game on screen turned out to be an old copy and was put away.
   function save() {
     // A friends table is kept by its own authority, never under the solo game's key.
-    if (F) return;
+    if (F) return true;
+    if (outdated()) return false;
     tick();
     // A finished game is handOver's to store or clear.
-    if (G && G.phase !== 'over') store.set(KEY_GAME, G);
+    if (G && G.phase !== 'over') keep(G);
+    return true;
   }
 
   /* A finished game goes to the score keeper before it is cleared from here.
@@ -155,8 +179,8 @@
     try {
       kept = R.file(localStorage, R.toSavedGame(g, g.endedAt));
     } catch (e) { /* storage is switched off */ }
-    if (kept) store.del(KEY_GAME);
-    else store.set(KEY_GAME, g);
+    if (kept) drop();
+    else keep(g);
     return kept;
   }
 
@@ -542,12 +566,15 @@
       ct.removeAttribute('aria-label');
       // At a friends table a name is as long as its owner made it: the bid first, then as much of the name as fits.
       if (G.phase === 'nest') {
-        ct.innerHTML = F ? '<b>' + G.bid + '</b><span>' + nm(G.bidder) + '</span>' : '<span>' + nm(G.bidder) + verb(G.bidder, ' have', ' has') + ' it at </span><b>' + G.bid + '</b>';
-        if (F) ct.setAttribute('aria-label', NAMES[G.bidder] + verb(G.bidder, ' have', ' has') + ' the bid at ' + G.bid + '.');
+        ct.innerHTML = F ? '<b>' + G.bid + '</b><span>' + nm(G.bidder) + '</span>' : '<span>' + nm(G.bidder) + '<i class="say">' + verb(G.bidder, ' have', ' has') + ' it at</i></span><b>' + G.bid + '</b>';
+        ct.setAttribute('aria-label', NAMES[G.bidder] + verb(G.bidder, ' have', ' has') + ' the bid at ' + G.bid + '.');
       }
       else if (G.phase === 'bid' && G.high) ct.innerHTML = 'High bid <b>' + G.high + '</b>';
       else ct.innerHTML = 'Hand <b>' + Math.max(1, G.handNo) + '</b>';
     }
+    // Between two long scores there may not be room for all of it: smaller then, before any of a name is cut.
+    const who = $('span', ct);
+    if (who && who.scrollWidth > who.clientWidth) ct.classList.add('tight');
     app.classList.toggle('has-trump', hasTrump);
     const col = hasTrump ? 'var(--' + E.SUITS[G.trump] + ')' : '';
     app.style.setProperty('--trump-c', col || 'transparent');
@@ -845,6 +872,7 @@
           tick();
           freezer.add({ kind: 'solo', names: Array.from(R.NAMES), scores: G.scores.slice(), state: G, resumeKey: G.id });
           localStorage.removeItem(KEY_GAME);
+          seen = null;
           halt();
           G = null; // visibilitychange/pagehide must not put it back
         }
@@ -901,7 +929,8 @@
       '<div class="actions"><button class="btn primary wide" id="cf-yes">Start a new game</button><button class="btn wide" data-close>' + (fromHome ? 'Keep this game' : 'Keep playing') + '</button></div>', { center: true, tone: 'danger acts' });
     $('#cf-yes', c.el).addEventListener('click', () => {
       c.close();
-      store.del(KEY_GAME);
+      if (outdated()) return;
+      drop();
       newGame();
     });
   }
@@ -1353,8 +1382,7 @@
     render();
     setHint('');
     place(false);
-    save();
-    run();
+    if (save()) run();
   }
 
   function newGame() {
@@ -1371,6 +1399,11 @@
     $('#btn-start').textContent = saved ? 'Resume solo game' : 'Play against bots';
     $('#btn-fresh').hidden = !saved;
     $('#home-note').textContent = saved ? 'Solo game · ' + num(saved.scores[0]) + ' to ' + num(saved.scores[1]) : '';
+  }
+  function offerStored() {
+    const g = store.get(KEY_GAME);
+    seen = stored();
+    syncHome(g && g.v === 1 && Array.isArray(g.log) && Array.isArray(g.scores) && g.phase && g.phase !== 'idle' && g.phase !== 'over' ? g : null);
   }
 
 
@@ -1494,7 +1527,8 @@
     const read = G && F.gameNo === v.gameNo && G.phase === 'scored' && F.summed === G.seen ? G.seen : -1;
     // This screen has no trusted handoff state when first entering a game in progress.
     // Even one local seat may have been assigned while somebody else held this phone.
-    if (!F.gameNo && v.phase !== 'over' && F.mine.length === 1) {
+    // A shared phone that slept through a deal has not been handed over for the new hand either.
+    if (v.phase !== 'over' && (F.gameNo ? F.mine.length > 1 && v.phase !== 'scored' && (!G || v.gameNo !== F.gameNo || v.handNo !== G.handNo) : F.mine.length === 1)) {
       F.cover = true;
       hideCards();
     }
@@ -1989,8 +2023,7 @@
     seatEls.forEach((e, p) => { $('.nm', e).textContent = NAMES[p]; });
     $('#net').hidden = true;
     setHint('');
-    const g = store.get(KEY_GAME);
-    syncHome(g && g.v === 1 && Array.isArray(g.log) && Array.isArray(g.scores) && g.phase && g.phase !== 'idle' && g.phase !== 'over' ? g : null);
+    offerStored();
     $('#home').classList.remove('away');
     syncInert();
     // A second tap meant for the table must not land on the opening screen under it.
@@ -2005,6 +2038,7 @@
     const active = JSON.parse(localStorage.getItem(KEY_GAME));
     if (active && (active.phase === 'over' || JSON.stringify(active) !== JSON.stringify(g))) throw new Error('Active solo game');
     localStorage.setItem(KEY_GAME, JSON.stringify(g));
+    seen = stored();
     begin(g);
     try { freezer.drop(row.id); } catch (e) { /* backup retained */ }
   }
@@ -2194,6 +2228,8 @@
     // Leaving the table, or switching away from it, stops the clock and keeps the game.
     document.addEventListener('visibilitychange', save);
     addEventListener('pagehide', save);
+    // Back to a page the browser kept asleep.
+    addEventListener('pageshow', e => { if (e.persisted) outdated(); });
     document.addEventListener('visibilitychange', onShown);
 
     // A hand that is covered, or no longer this phone's, is not drawn again because the screen changed shape.
@@ -2207,10 +2243,9 @@
     syncInert();
 
     const saved = store.get(KEY_GAME);
-    const sound = saved && saved.v === 1 && Array.isArray(saved.log) && Array.isArray(saved.scores);
     // A game that ended while the device was full: hand it over now.
-    if (sound && saved.phase === 'over' && saved.winner >= 0) handOver(saved);
-    syncHome(sound && saved.phase && saved.phase !== 'idle' && saved.phase !== 'over' ? saved : null);
+    if (saved && saved.v === 1 && Array.isArray(saved.log) && Array.isArray(saved.scores) && saved.phase === 'over' && saved.winner >= 0) handOver(saved);
+    offerStored();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

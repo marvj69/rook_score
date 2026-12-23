@@ -847,8 +847,8 @@ function handleGameOverFixClick(e) {
   }
   hideGameOverOverlay();
   const edit = state.winningHistoryEdit;
-  if (state.gameOver && edit && state.rounds[edit.idx] && Array.isArray(edit.values) && edit.values.every(Array.isArray)) {
-    applyHistoryEdits(edit.idx, edit.values, edit);
+  if (state.gameOver && edit && state.rounds[edit.idx] && edit.values) {
+    applyHistoryEdits(edit.idx, Object.entries(edit.values), edit);
   } else {
     handleUndo();
   }
@@ -919,7 +919,8 @@ async function saveCompletedGameSnapshot({ resetAfterSave = false } = {}) {
   return gameObj;
 }
 
-async function handleManualSaveGame() { // Called after team names confirmed or if already set
+// Called after team names confirmed or if already set. Gives back the saved game, or nothing if it is not saved yet.
+async function handleManualSaveGame() {
   if (!state.usTeamName || !state.demTeamName) {
     pendingGameAction = "save";
 
@@ -936,7 +937,7 @@ async function handleManualSaveGame() { // Called after team names confirmed or 
     return;
   }
 
-  await saveCompletedGameSnapshot({ resetAfterSave: true });
+  return saveCompletedGameSnapshot({ resetAfterSave: true });
 }
 function handleFreezerGame() {
   if (state.gameOver || !state.rounds.length) {
@@ -1047,14 +1048,31 @@ function findStoredGameIndex(items, chosen) {
     || (!game.id && game.timestamp && game.timestamp === chosen.timestamp)));
 }
 
+// What a card's buttons pass on: the game's place in the list and which game that was when it was drawn.
+function shownGameRef(index, game) {
+  return `${index}, ${escapeAttribute(JSON.stringify({ key: getStoredGameKey(game) }))}`;
+}
+// Cloud sync can change a list while it is on screen, so the place alone may name another game by now.
+function getShownGame(storageKey, index, key) {
+  const items = getLocalStorage(storageKey);
+  const isShown = game => getStoredGameKey(game) === key;
+  if (key === undefined || isShown(items[index])) return items[index];
+  const game = items.find(isShown);
+  if (!game) showWarningToast("This game is no longer in the library.");
+  return game;
+}
+function describeStoredGame(game) {
+  const totals = sanitizeTotals(game.finalScore);
+  return `${getGameTeamDisplay(game, "us")} ${totals.us}–${totals.dem} ${getGameTeamDisplay(game, "dem")}`;
+}
+
 // Resuming replaces whatever is on the scoreboard, so it asks first only when a game is there to lose.
-function loadFreezerGame(index, { confirm = hasActiveGame() } = {}) {
-  const chosen = getLocalStorage("freezerGames")[index];
+function loadFreezerGame(index, { key, confirm = hasActiveGame() } = {}) {
+  const chosen = getShownGame("freezerGames", index, key);
   if (!chosen) return;
-  const chosenTotals = sanitizeTotals(chosen.finalScore);
   // Frozen games are named after their dealers or "FROZEN-<time>", which says nothing to a person who
   // is deciding; the teams and score do.
-  const chosenLabel = `${getGameTeamDisplay(chosen, "us")} ${chosenTotals.us}–${chosenTotals.dem} ${getGameTeamDisplay(chosen, "dem")}`;
+  const chosenLabel = describeStoredGame(chosen);
   const resumeChosenGame = () => {
     closeConfirmationModal();
     const chosenUsPlayers = ensurePlayersArray(chosen.usPlayers || parseLegacyTeamName(chosen.usName));
@@ -1137,25 +1155,18 @@ function loadFreezerGame(index, { confirm = hasActiveGame() } = {}) {
     { title: "Resume this game?", confirmLabel: "Resume", icon: "play" }
   );
 }
-function viewSavedGame(originalIndex, { returnToLibrary = true } = {}) { // originalIndex is from the full savedGames list
-  const savedGames = getLocalStorage("savedGames"); // Get the full list
-  // Find the actual game object by its original index if filtering/sorting was applied
-  // This requires the renderSavedGames to pass the original index or unique ID.
-  // For simplicity, assuming originalIndex is correct for the current display of `savedGames`.
-  // A robust solution would involve passing a game ID if the list is dynamically filtered/sorted.
-  // Let's assume `renderSavedGames` provides an index that's valid for `getLocalStorage("savedGames")[index]`
-  const chosen = savedGames[originalIndex];
-
+function viewSavedGame(originalIndex, { key, returnToLibrary = true } = {}) { // originalIndex is from the full savedGames list
+  const chosen = getShownGame("savedGames", originalIndex, key);
   if (!chosen) return;
   const details = document.getElementById("viewSavedGameDetails");
   details.innerHTML = renderReadOnlyGameDetails(chosen, originalIndex);
   openViewSavedGameModal({ returnToLibrary });
   details.scrollTop = 0; // Only takes effect once the sheet is displayed, so it comes after opening
 }
-function deleteGame(storageKey, index, descriptor, onDeleted) {
-  const chosen = getLocalStorage(storageKey)[index];
+function deleteGame(storageKey, index, { key } = {}, descriptor, onDeleted) {
+  const chosen = getShownGame(storageKey, index, key);
   if (!chosen) return;
-  openConfirmationModal("This can't be undone.", () => {
+  openConfirmationModal(`${describeStoredGame(chosen)}. This can't be undone.`, () => {
     // Re-read at confirm time: a cloud merge may have replaced the list while the dialog was open.
     const items = getLocalStorage(storageKey);
     const currentIndex = findStoredGameIndex(items, chosen);
@@ -1183,6 +1194,6 @@ function deleteGame(storageKey, index, descriptor, onDeleted) {
     if (isHomeScreenOpen()) renderHomeScreen();
   }, closeConfirmationModal, { title: `Delete this ${descriptor}?`, confirmLabel: "Delete", tone: "danger" });
 }
-function deleteSavedGame(index) { deleteGame("savedGames", index, "completed game"); }
-function deleteViewedSavedGame(index) { deleteGame("savedGames", index, "completed game", closeViewSavedGameModal); }
-function deleteFreezerGame(index) { deleteGame("freezerGames", index, "frozen game"); }
+function deleteSavedGame(index, shown) { deleteGame("savedGames", index, shown, "completed game"); }
+function deleteViewedSavedGame(index, shown) { deleteGame("savedGames", index, shown, "completed game", closeViewSavedGameModal); }
+function deleteFreezerGame(index, shown) { deleteGame("freezerGames", index, shown, "frozen game"); }

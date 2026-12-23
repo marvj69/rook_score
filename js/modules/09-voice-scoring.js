@@ -374,6 +374,11 @@ function getVoiceScoreAppContext() {
   };
 }
 
+// The hands a command was planned on. One typed in while it was being worked out would be recorded twice.
+function getVoiceScoreHands({ roundNumber, totals, gameOver, recentRounds }) {
+  return JSON.stringify([roundNumber, totals, gameOver, recentRounds]);
+}
+
 function normalizeVoiceScorePlan(plan) {
   const candidate = plan && typeof plan === "object" ? plan : {};
   let actions = Array.isArray(candidate.actions)
@@ -1054,8 +1059,6 @@ function applyVoiceScoreSelectBid(action) {
 // The Settings sheet writes its controls back to storage when it closes, so a
 // value changed by voice must be reflected in those controls right away.
 function syncVoiceScoreSettingsSheet() {
-  const mustWinToggle = document.getElementById("mustWinByBidToggle");
-  if (mustWinToggle) mustWinToggle.checked = Boolean(getLocalStorage(MUST_WIN_BY_BID_KEY, false));
   if (typeof loadSettings === "function") loadSettings();
 }
 
@@ -1192,10 +1195,9 @@ async function applyVoiceScoreSetTeams(action) {
   addTeamIfNotExists(usPlayers, usTeamName);
   addTeamIfNotExists(demPlayers, demTeamName);
   saveCurrentGameState();
-  closeTeamSelectionModal();
   // The prompt may have been opened by Save or Freeze; finish that action like the form submit does.
   const pending = pendingGameAction;
-  pendingGameAction = null;
+  closeTeamSelectionModal();
   if (pending === "freeze") confirmFreeze();
   else if (pending === "save") await handleManualSaveGame();
   else if (pending === "rematch") openRematchDealerModal();
@@ -1519,8 +1521,9 @@ const VOICE_SCORE_ACTION_HANDLERS = {
   },
   async saveGame() {
     if (state.gameOver && state.rounds.length) {
-      await handleManualSaveGame();
-      return "Game saved.";
+      if (await handleManualSaveGame()) return "Game saved.";
+      if (pendingGameAction) return "Choose the teams to save this game.";
+      throw new Error("The game could not be saved.");
     }
     saveCurrentGameState();
     return "Current game saved.";
@@ -1606,10 +1609,10 @@ async function executeVoiceScorePlanActions(plan, options = {}) {
   for (const action of plan.actions) {
     const message = await executeVoiceScoreAction(action, options);
     if (message) messages.push(message);
-    // The action is waiting for an answer on screen. Anything after it was
+    // The action is waiting for an answer on screen (a save or freeze for its team names). Anything after it was
     // meant for the game that does not exist yet, so it is not run on this one.
     const buttonAfterAction = getVoiceScoreConfirmationButton();
-    if (message === VOICE_SCORE_REPLACE_GAME_PROMPT || (buttonAfterAction && buttonAfterAction !== buttonBeforePlan)) break;
+    if (message === VOICE_SCORE_REPLACE_GAME_PROMPT || pendingGameAction || (buttonAfterAction && buttonAfterAction !== buttonBeforePlan)) break;
   }
   return messages;
 }
@@ -2074,12 +2077,15 @@ async function applyVoiceScorePlan(plan, context = null, confirmationButton = ge
 
   const executePlan = async (confirmed = false) => {
     try {
+      if (context && getVoiceScoreHands(context) !== getVoiceScoreHands(getVoiceScoreAppContext())) {
+        throw new Error("The score changed meanwhile. Please say that again.");
+      }
       const initialButton = getVoiceScoreConfirmationButton();
       const messages = await executeVoiceScorePlanActions(normalizedPlan, { confirmed, confirmationButton });
       // A plan that stopped to ask before replacing a game has not done it yet,
       // so the planner's "started" wording would be wrong: say the question.
       const nextButton = getVoiceScoreConfirmationButton();
-      const awaitingAnswer = messages.includes(VOICE_SCORE_REPLACE_GAME_PROMPT) || (nextButton && nextButton !== initialButton);
+      const awaitingAnswer = messages.includes(VOICE_SCORE_REPLACE_GAME_PROMPT) || pendingGameAction || (nextButton && nextButton !== initialButton);
       // After a confirmation the plan's message is the question, so fall back
       // to the summary.
       const successMessage = (awaitingAnswer ? messages.at(-1) : "")

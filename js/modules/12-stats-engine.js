@@ -1274,7 +1274,7 @@ function buildStatsModel(rawGames, { period = "all", now = Date.now() } = {}) {
 }
 
 // --- Caching and the older flat shape ---
-const STATS_MODEL_CACHE = { raw: null, models: new Map() };
+const STATS_MODEL_CACHE = { raw: null, keys: [], models: new Map() };
 
 function clearStatisticsCache() {
   STATS_MODEL_CACHE.raw = null;
@@ -1287,6 +1287,7 @@ function getStatsModel({ period = "all", now = Date.now() } = {}) {
   const raw = readLocalStorageItem("savedGames") || "";
   if (STATS_MODEL_CACHE.raw !== raw) {
     STATS_MODEL_CACHE.raw = raw;
+    STATS_MODEL_CACHE.keys = getLocalStorage("savedGames", []).map(getStoredGameKey);
     STATS_MODEL_CACHE.models.clear();
   }
   const key = `${period}|${statsDayKey(now)}`;

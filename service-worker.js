@@ -1,6 +1,6 @@
 // CACHE_NAME is stamped by scripts/stamp-service-worker.mjs from the contents
 // of the files below, so any runtime change ships a fresh cache automatically.
-const CACHE_NAME = "rook-cache-194d544e31134d19";
+const CACHE_NAME = "rook-cache-befc56c42308e229";
 const CACHE_NAME_PREFIX = "rook-cache-";
 const OFFLINE_URL = "index.html"; // Use relative path
 // Play vs. Bots: the one other page of a release, opened from the app.
@@ -48,23 +48,42 @@ async function getCachedOfflineShell() {
   return matchAppCache(OFFLINE_URL);
 }
 
-// The shell and its lazy code form one release. Only installation populates
-// these URLs; background network refreshes could mix two releases in one tab.
-async function releaseAsset(request) {
+// Fills the cache with one whole release or, if any file fails, with none of it.
+async function storeRelease() {
+  const cache = await caches.open(CACHE_NAME);
+  // Always install from the origin server, never from a stale HTTP cache.
+  await cache.addAll(urlsToCache.map((url) => new Request(url, { cache: "reload" })));
+}
+
+// Other apps on the shared GitHub Pages origin delete caches that are not
+// theirs. With the whole release gone, this page loads from the network as if
+// there were no worker, and the release is stored again behind it.
+let refill = null;
+function fromNetwork(event, request) {
+  refill = refill || storeRelease().catch(() => {}).then(() => { refill = null; });
+  event.waitUntil(refill);
+  return fetch(request);
+}
+
+// The shell and its lazy code form one release, stored together. A single file
+// missing beside a stored shell is refused: the network's copy could belong to
+// another release than the shell this tab is running.
+async function releaseAsset(event, request) {
   const cachedResponse = await matchAppCache(request);
-  return cachedResponse || Response.error();
+  if (cachedResponse) return cachedResponse;
+  return (await getCachedOfflineShell()) ? Response.error() : fromNetwork(event, request);
 }
 
 async function navigationResponse(event) {
   const cachedShell = await getCachedOfflineShell();
-  return cachedShell || fetch(event.request);
+  return cachedShell || fromNetwork(event, event.request);
 }
 
 // Like the shell, the play page comes from this release's cache: it opens
 // offline and never runs ahead of the app that links to it.
 async function playPageResponse(event) {
   const cachedPage = await matchAppCache(PLAY_URL);
-  return cachedPage || fetch(event.request);
+  return cachedPage || fromNetwork(event, event.request);
 }
 
 // iOS requests only the launch screen for this device. Keep that image offline.
@@ -78,11 +97,7 @@ async function launchScreen(request) {
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      // Always install from the origin server, never from a stale HTTP cache.
-      .then((cache) => cache.addAll(urlsToCache.map((url) => new Request(url, { cache: "reload" }))))
-  );
+  event.waitUntil(storeRelease());
 });
 
 self.addEventListener("fetch", (event) => {
@@ -100,7 +115,7 @@ self.addEventListener("fetch", (event) => {
   // Leave other Pages projects and server routes to the browser.
   const releaseUrl = new URL(requestUrl.pathname, self.location.origin);
   if (urlsToCache.some(path => new URL(path, self.registration.scope).href === releaseUrl.href)) {
-    event.respondWith(releaseAsset(releaseUrl.href));
+    event.respondWith(releaseAsset(event, releaseUrl.href));
   } else if (releaseUrl.href.startsWith(self.registration.scope)
       && /^icons\/startup-\d+x\d+\.png$/.test(releaseUrl.href.slice(self.registration.scope.length))) {
     event.respondWith(launchScreen(releaseUrl.href));
