@@ -615,9 +615,11 @@ def build_predictions_by_game(
 
 
 def main() -> None:
+    # Both files hold real games and team names, so they live in the directory Git ignores.
+    private_directory = Path(__file__).resolve().parent / "generated"
     parser = argparse.ArgumentParser()
-    parser.add_argument("--input", default="games_extracted_saved_only.json")
-    parser.add_argument("--output", default="model_output.json")
+    parser.add_argument("--input", default=str(private_directory / "games_extracted_saved_only.json"))
+    parser.add_argument("--output", default=str(private_directory / "model_output.json"))
     parser.add_argument("--runtime-output", default=None)
     parser.add_argument("--train-frac", type=float, default=0.70)
     parser.add_argument("--calib-frac", type=float, default=0.15)
