@@ -27,6 +27,5 @@ module.exports = [
   "js/probability-explanation.bundle.js",
   "js/stats.bundle.js",
   "js/firebase-init.js",
-  "js/model_runtime_v2.json",
   "vendor/canvas-confetti.min.js",
 ];

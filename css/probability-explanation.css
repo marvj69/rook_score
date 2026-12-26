@@ -80,12 +80,11 @@
 .probability-swings { margin-top: 1rem; }
 .probability-swing-bar { transform-box: fill-box; transform-origin: center; }
 
-/* Center-out bars used by the step and factor charts. */
+/* Center-out bars used by the step chart. */
 .probability-stage { display: grid; grid-template-columns: minmax(5.5rem, 30%) 1fr 3.25rem 2.5rem; align-items: center; gap: 0.5rem; padding: 0.3125rem 0; font-size: 0.8125rem; }
 .probability-stage-label { color: #cbd5e1; line-height: 1.25; }
 .probability-stage b { text-align: right; color: #f8fafc; font-variant-numeric: tabular-nums; }
 .probability-stage small { color: #94a3b8; font-variant-numeric: tabular-nums; }
-.probability-stage--pull { grid-template-columns: minmax(5.5rem, 32%) 1fr 3.25rem; }
 .probability-stage--final { margin-top: 0.25rem; padding-top: 0.5rem; border-top: 1px solid rgba(148,163,184,0.25); }
 .probability-stage--final .probability-stage-label { color: #f8fafc; font-weight: 700; }
 .probability-track { position: relative; height: 0.625rem; border-radius: 999px; background: rgba(148,163,184,0.16); overflow: hidden; }
@@ -97,15 +96,7 @@
 .probability-detail { margin-top: 1.25rem; }
 .probability-detail h4 { display: flex; align-items: center; gap: 0.5rem; }
 .probability-badge { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 1.5rem; width: 1.5rem; height: 1.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 800; background: rgba(147,197,253,0.16); color: #bfdbfe; }
-.probability-inputs { margin: 0.875rem 0; }
-.probability-inputs > div + div { margin-top: 0.75rem; }
-.probability-inputs dt { font-weight: 650; color: #f8fafc; }
-.probability-inputs dd { color: #cbd5e1; font-size: 0.875rem; line-height: 1.5; }
 .probability-current-effect { padding: 0.75rem; background: rgba(148,163,184,0.09); border-radius: 0.625rem; }
-.probability-weight { display: flex; height: 0.625rem; margin-top: 0.75rem; border-radius: 999px; overflow: hidden; background: rgba(148,163,184,0.2); }
-.probability-weight-history { background: #fbbf24; }
-.probability-weight-model { flex: 1; background: #818cf8; }
-.probability-weight-key { display: flex; justify-content: space-between; margin-top: 0.25rem; }
 .probability-math { margin-top: 1.5rem; border-top: 1px solid rgba(148,163,184,0.2); padding-top: 0.875rem; }
 .probability-math summary { cursor: pointer; font-weight: 650; color: #dbeafe; padding: 0.5rem 0; }
 .probability-math-body { padding-top: 0.75rem; }

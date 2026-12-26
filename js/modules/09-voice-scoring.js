@@ -313,8 +313,7 @@ function getVoiceScoreOpenPanels() {
 function getVoiceScoreWinProbability() {
   if (!Array.isArray(state.rounds) || !state.rounds.length || state.gameOver) return null;
   try {
-    const probability = getWinProbability(state, getRatedGames());
-    return { us: Math.round(probability.us), dem: Math.round(probability.dem) };
+    return getWinProbability(state, getRatedGames());
   } catch {
     return null;
   }
@@ -1072,6 +1071,7 @@ function applyVoiceScoreSetting(action) {
     const isEnabled = toVoiceScoreBoolean(value);
     setLocalStorage(key === "mustWinByBid" ? MUST_WIN_BY_BID_KEY : MISDEAL_HANDLING_KEY, isEnabled);
     syncVoiceScoreSettingsSheet();
+    scheduleRender(); // The odds follow one of these rules and the Misdeal button the other.
     const label = key === "mustWinByBid" ? "Must win by bid" : "Misdeal handling";
     return `${label} is ${isEnabled ? "on" : "off"}.`;
   }

@@ -166,28 +166,24 @@ function statsReadScoreStory(trail, winner) {
 }
 
 // How likely Us was to win after every hand, from the app's own win-probability
-// model. Only the score and the last two hands feed it (no player history), so
-// any saved game can be replayed the same way. trail[0] is the start, even odds.
-// A game's trail depends only on its own rounds, so changing the period (which
-// rebuilds the model) reuses what was already replayed.
+// model. Only the score feeds it (no bids or player history), so any saved game
+// can be replayed the same way. trail[0] is the start, even odds, and the last
+// hand of a decided game settles it.
+// A game's trail depends only on the game and the "must win by making bid"
+// setting, so changing the period (which rebuilds the model) reuses what was
+// already replayed.
 const STATS_CHANCE_CACHE = new WeakMap();
 
-function statsReadWinChances(game, rounds) {
-  if (typeof extractModelFeaturesFromRoundContext !== "function" || typeof predictBaseModelProbabilityFromFeatures !== "function") return null;
-  const model = getActiveRuntimeModel();
+function statsReadWinChances(game, rounds, winner) {
+  const mustWin = isMustWinByBid();
   const cached = STATS_CHANCE_CACHE.get(game);
-  if (cached && cached.modelId === model.modelId && cached.length === rounds.length) return cached.trail;
-  const asRound = round => ({
-    runningTotals: { us: round.usTotal, dem: round.demTotal }, bidAmount: round.bid,
-    biddingTeam: round.bidSide, usPoints: round.usPts, demPoints: round.demPts,
-  });
-  const trail = [0.5];
-  rounds.forEach((round, i) => {
-    const features = extractModelFeaturesFromRoundContext(i, asRound(round), i > 0 ? asRound(rounds[i - 1]) : null);
-    const chance = predictBaseModelProbabilityFromFeatures(features, model);
-    trail.push(Number.isFinite(chance) ? Math.min(0.999, Math.max(0.001, chance)) : 0.5);
-  });
-  STATS_CHANCE_CACHE.set(game, { modelId: model.modelId, length: rounds.length, trail });
+  if (cached && cached.mustWin === mustWin && cached.length === rounds.length) return cached.trail;
+  const trail = [0.5, ...rounds.map((round, i) => {
+    const decided = winner && i === rounds.length - 1;
+    const chance = decided ? (winner === "us" ? 1 : 0) : getPlayOutChance(round.usTotal, round.demTotal, mustWin);
+    return Math.min(0.999, Math.max(0.001, chance));
+  })];
+  STATS_CHANCE_CACHE.set(game, { mustWin, length: rounds.length, trail });
   return trail;
 }
 
@@ -264,7 +260,7 @@ function statsDescribeGame(game, index) {
     });
   }
   const story = statsReadScoreStory(trail, winner);
-  const winChances = statsReadWinChances(game, rounds);
+  const winChances = statsReadWinChances(game, rounds, winner);
   const { upset, turningPoint } = statsReadUpset(winChances, winner);
 
   const misdealNames = normalizeMisdealDealers(game.misdealDealers);
@@ -1290,7 +1286,7 @@ function getStatsModel({ period = "all", now = Date.now() } = {}) {
     STATS_MODEL_CACHE.keys = getLocalStorage("savedGames", []).map(getStoredGameKey);
     STATS_MODEL_CACHE.models.clear();
   }
-  const key = `${period}|${statsDayKey(now)}`;
+  const key = `${period}|${statsDayKey(now)}|${isMustWinByBid()}`;
   if (!STATS_MODEL_CACHE.models.has(key)) {
     if (STATS_MODEL_CACHE.models.size >= 6) STATS_MODEL_CACHE.models.delete(STATS_MODEL_CACHE.models.keys().next().value);
     STATS_MODEL_CACHE.models.set(key, buildStatsModel(getLocalStorage("savedGames", []), { period, now }));

@@ -215,7 +215,6 @@ function deleteAllGameData({ keepRecoveryCopy = true, now = Date.now() } = {}) {
     window.syncGameDataReset(deletedAt, owner)
       .catch(error => console.warn("The delete could not reach cloud sync yet; it will on the next sync.", error));
   }
-  scheduleProbabilityPersonalizationRefresh([], { force: true });
   return { deletedAt, summary, recovery };
 }
 
@@ -267,7 +266,6 @@ function restoreDeletedGameData({ now = Date.now() } = {}) {
   refreshGameDataCaches();
   if (restoreActiveGame) loadCurrentGameState();
   if (writes.some(([key]) => key === "savedGames" || key === "teams")) recalcTeamsStats();
-  scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
   const restored = summarizeGameDataEntries(recovered);
   restored.activeGame = restoreActiveGame;
   return { restored, activeGameLeftBehind };

@@ -2,67 +2,37 @@
 
 // Loaded when the win-probability explanation opens.
 
-// Groups the model inputs the way the written explanation does, so the
-// "what is pulling the odds" chart reads in the same terms.
-const PROBABILITY_FACTOR_GROUPS = [
-  { label: "Score and lead", features: ["diff", "abs_diff", "lead_sign", "diff_x_abs_diff", "diff_x_score_sum", "lead_sign_x_score_sum", "target_pressure_diff"] },
-  { label: "Stage of the game", features: ["round_idx", "diff_x_round", "momentum_x_round", "point_delta_x_round", "bidder_sign_x_round"] },
-  { label: "Last hand", features: ["momentum", "abs_momentum", "point_delta", "diff_x_point_delta", "momentum_x_abs_momentum"] },
-  { label: "Last bid", features: ["bid_amount", "bidding_team_sign", "bid_x_team", "diff_x_bid", "bidder_sign_x_abs_point_delta"] },
-];
 const PROBABILITY_CHART = { width: 320, height: 196, left: 34, right: 14, top: 24, bottom: 44 };
 
-function generateProbabilityBreakdown() {
-  if (!state.showWinProbability || !state.rounds || state.rounds.length === 0 || state.gameOver) {
-    return "";
-  }
-
-  const games = getRatedGames();
-  const context = getProbabilityContext(games);
-  const lastRound = state.rounds[state.rounds.length - 1];
-  const scores = sanitizeTotals(lastRound?.runningTotals);
-  const snapshot = getModelProbabilitySnapshotForState(state, context.model, context.personalization, games);
-
-  return generateComplexProbabilityBreakdown(
-    scores.us - scores.dem,
-    state.rounds.length,
-    state.usTeamName || "Us",
-    state.demTeamName || "Dem",
-    getWinProbability(state, games, context),
-    games,
-    scores,
-    context,
-    snapshot,
-    buildProbabilityTimeline(games, context),
-  );
-}
-
 // Replays the game one hand at a time through the same calculator the score
-// screen uses, so the last point always equals the number shown in the app.
-function buildProbabilityTimeline(games, context) {
+// screen uses. A bid that is already chosen adds one more point, so the last
+// point always equals the number shown in the app.
+function buildProbabilityTimeline(games) {
   const rounds = Array.isArray(state.rounds) ? state.rounds : [];
   const start = sanitizeTotals(state.startingTotals);
   const points = [{ hand: 0, ...start, prob: start.us || start.dem ? null : 50 }];
+  const chance = snapshot => toDisplayProbabilityPercents(snapshot.probUs).us;
   rounds.forEach((round, index) => {
     const totals = sanitizeTotals(round?.runningTotals);
-    const prefix = { ...state, rounds: rounds.slice(0, index + 1) };
-    points.push({ hand: index + 1, us: totals.us, dem: totals.dem, prob: calculateWinProbability(prefix, games, context).us });
+    const afterHand = { ...state, rounds: rounds.slice(0, index + 1), biddingTeam: "", bidAmount: "", customBidValue: "" };
+    points.push({ hand: index + 1, us: totals.us, dem: totals.dem, prob: chance(getWinProbabilitySnapshot(afterHand, games)) });
   });
+  const bid = rounds.length ? getActiveBid(state) : null;
+  if (bid) points.push({ ...points[points.length - 1], bid: bid.amount, prob: chance(getWinProbabilitySnapshot(state, games)) });
   return points;
 }
 
 const probabilityShortName = (name, max = 16) => (String(name).length > max ? `${String(name).slice(0, max - 1)}…` : String(name));
-const probabilityFixed = (value, digits = 1) => parseFiniteNumber(value, 0).toFixed(digits);
+const probabilityWhole = value => String(Math.round(parseFiniteNumber(value, 0)));
 // A score can be negative; "220 – -20" reads as a typo, so negatives get a real minus sign.
 const probabilityScore = value => String(parseFiniteNumber(value, 0)).replace(/^-/, "−");
-const probabilitySigned = (value, digits = 1) => `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(digits)}`;
+const probabilitySigned = value => `${value >= 0 ? "+" : "−"}${probabilityWhole(Math.abs(value))}`;
 
 function probabilityReadout(point, usName, demName) {
   const prob = parseFiniteNumber(point?.prob, 50);
-  const hand = point.hand === 0 ? "Start" : `Hand ${point.hand}`;
-  const signed = value => (value < 0 ? `−${Math.abs(value)}` : String(value));
-  const score = `${signed(point.us)} – ${signed(point.dem)}`;
-  const leader = Math.abs(prob - 50) < 0.05 ? `Even ${probabilityFixed(50)}%` : prob > 50 ? `${usName} ${probabilityFixed(prob)}%` : `${demName} ${probabilityFixed(100 - prob)}%`;
+  const hand = point.bid ? `Bid ${point.bid}` : point.hand === 0 ? "Start" : `Hand ${point.hand}`;
+  const score = `${probabilityScore(point.us)} – ${probabilityScore(point.dem)}`;
+  const leader = prob === 50 ? "Even 50%" : prob > 50 ? `${usName} ${probabilityWhole(prob)}%` : `${demName} ${probabilityWhole(100 - prob)}%`;
   return { hand, score, leader, side: prob > 50 ? "us" : prob < 50 ? "dem" : "even" };
 }
 
@@ -76,7 +46,7 @@ function probabilityCenterBar(value, maxAbs) {
 function probabilitySplitBar(usPercent, usName, demName) {
   const us = Math.min(100, Math.max(0, parseFiniteNumber(usPercent, 50)));
   return `
-    <div class="probability-split" role="img" aria-label="${usName} ${probabilityFixed(us)} percent, ${demName} ${probabilityFixed(100 - us)} percent">
+    <div class="probability-split" role="img" aria-label="${usName} ${probabilityWhole(us)} percent, ${demName} ${probabilityWhole(100 - us)} percent">
       <span class="probability-split-us" style="width:${us.toFixed(2)}%"></span>
       <span class="probability-split-dem" style="width:${(100 - us).toFixed(2)}%"></span>
       <i class="probability-split-mid"></i>
@@ -131,14 +101,14 @@ function probabilityTimelineChart(points, usName, demName, usShort, demShort) {
         <text class="probability-axis" x="${L - 6}" y="${(y(value) + 3.5).toFixed(1)}" text-anchor="end">${value}%</text>`).join("");
   const step = Math.max(1, Math.ceil((points.length - 1) / 6));
   const xLabels = points.map((point, index) => (
-    index === 0 || index === points.length - 1 || index % step === 0
-      ? `<text class="probability-axis" x="${x(index).toFixed(1)}" y="${H - B + 14}" text-anchor="middle">${point.hand === 0 ? "Start" : `#${point.hand}`}</text>` : ""
+    index === 0 || index === points.length - 1 || (index % step === 0 && points.length - 1 - index >= step / 2)
+      ? `<text class="probability-axis" x="${x(index).toFixed(1)}" y="${H - B + 14}" text-anchor="middle">${point.bid ? "Bid" : point.hand === 0 ? "Start" : `#${point.hand}`}</text>` : ""
   )).join("");
   const radius = points.length > 16 ? 2.4 : 3.6;
   const dots = points.map((point, index) => (
     point.hand === 0 ? "" : `<circle class="probability-point probability-point--${point.prob >= 50 ? "us" : "dem"}" cx="${x(index).toFixed(1)}" cy="${y(point.prob).toFixed(1)}" r="${radius}"/>`
   )).join("");
-  const data = points.map((point, index) => [x(index).toFixed(1), y(point.prob).toFixed(1), point.hand, point.us, point.dem, probabilityFixed(point.prob, 2)].join(",")).join(";");
+  const data = points.map((point, index) => [x(index).toFixed(1), y(point.prob).toFixed(1), point.hand, point.us, point.dem, point.prob, point.bid || 0].join(",")).join(";");
   const lastIndex = points.length - 1;
   const readout = probabilityReadout(points[lastIndex], usName, demName);
 
@@ -175,7 +145,7 @@ function probabilitySwingChart(points, usName, demName) {
   const { width: W, left: L, right: R } = PROBABILITY_CHART;
   const H = 76;
   const plotW = W - L - R;
-  const deltas = points.slice(1).map((point, index) => ({ hand: point.hand, delta: point.prob - points[index].prob }));
+  const deltas = points.slice(1).map((point, index) => ({ name: point.bid ? "the bid" : `hand ${point.hand}`, delta: point.prob - points[index].prob }));
   const maxAbs = Math.max(8, ...deltas.map(item => Math.abs(item.delta)));
   const mid = H / 2;
   const slot = plotW / Math.max(1, points.length - 1);
@@ -184,12 +154,12 @@ function probabilitySwingChart(points, usName, demName) {
     const cx = L + ((index + 1) / Math.max(1, points.length - 1)) * plotW;
     const height = Math.max(1.5, (Math.abs(item.delta) / maxAbs) * (mid - 6));
     const top = item.delta >= 0 ? mid - height : mid;
-    return `<rect class="probability-swing-bar probability-swing-bar--${item.delta >= 0 ? "us" : "dem"}" x="${(cx - barWidth / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" rx="2"><title>Hand ${item.hand}: ${probabilitySigned(item.delta)} points</title></rect>`;
+    return `<rect class="probability-swing-bar probability-swing-bar--${item.delta >= 0 ? "us" : "dem"}" x="${(cx - barWidth / 2).toFixed(1)}" y="${top.toFixed(1)}" width="${barWidth.toFixed(1)}" height="${height.toFixed(1)}" rx="2"><title>${item.name}: ${probabilitySigned(item.delta)} points</title></rect>`;
   }).join("");
   const biggest = deltas.reduce((best, item) => (Math.abs(item.delta) > Math.abs(best.delta) ? item : best), deltas[0]);
-  const biggestText = Math.abs(biggest.delta) < 0.05
+  const biggestText = biggest.delta === 0
     ? "No hand moved the odds."
-    : `Biggest swing: hand ${biggest.hand}, ${probabilityFixed(Math.abs(biggest.delta))} points toward <strong>${biggest.delta > 0 ? usName : demName}</strong>.`;
+    : `Biggest swing: ${biggest.name}, ${probabilityWhole(Math.abs(biggest.delta))} points toward <strong>${biggest.delta > 0 ? usName : demName}</strong>.`;
   return `
     <div class="probability-swings" data-probability-chart="swings">
       <p class="probability-eyebrow">Change per hand</p>
@@ -204,235 +174,152 @@ function probabilitySwingChart(points, usName, demName) {
     </div>`;
 }
 
+// Each step that moved the number, in the order the calculator applies them.
 function probabilityStageChart(stages, usName) {
   const rows = stages.map((stage, index) => {
-    const prob = Math.min(1, Math.max(0, stage.prob));
-    const delta = index > 0 ? (prob - stages[index - 1].prob) * 100 : 0;
+    const delta = index > 0 ? stage.us - stages[index - 1].us : 0;
     return `
-        <div class="probability-stage${stage.final ? " probability-stage--final" : ""}">
+        <div class="probability-stage${index === stages.length - 1 ? " probability-stage--final" : ""}">
           <span class="probability-stage-label">${stage.label}</span>
-          ${probabilityCenterBar(prob - 0.5, 0.5)}
-          <b>${probabilityFixed(prob * 100)}%</b>
-          <small>${index > 0 && Math.abs(delta) >= 0.05 ? `${probabilitySigned(delta)}` : ""}</small>
+          ${probabilityCenterBar(stage.us - 50, 50)}
+          <b>${stage.us}%</b>
+          <small>${delta ? probabilitySigned(delta) : ""}</small>
         </div>`;
   }).join("");
   return `
     <div class="probability-card" data-probability-chart="stages">
       <p class="probability-eyebrow">Chance for ${usName}, step by step</p>
       ${rows}
-      <p class="probability-note">Bars grow from 50% toward the side that is ahead.</p>
+      <p class="probability-note">Bars grow from 50% toward the side that is ahead. The last row is the number on the score screen.</p>
     </div>`;
 }
 
-function probabilityFactorChart(model, features, featureNames, usName, demName) {
-  const contribution = names => names.reduce((sum, name) => (
-    featureNames.includes(name) ? sum + parseFiniteNumber(model.coefficients?.[name], 0) * parseFiniteNumber(features[name], 0) : sum
-  ), 0);
-  const claimed = new Set(PROBABILITY_FACTOR_GROUPS.flatMap(group => group.features));
-  const groups = PROBABILITY_FACTOR_GROUPS.map(group => ({ label: group.label, value: contribution(group.features) }));
-  const other = contribution(featureNames.filter(name => !claimed.has(name)));
-  if (Math.abs(other) > 1e-9) groups.push({ label: "Other inputs", value: other });
-  const intercept = parseFiniteNumber(model.intercept, 0);
-  if (intercept !== 0) groups.unshift({ label: "Starting point", value: intercept });
-  const total = groups.reduce((sum, group) => sum + group.value, 0);
-  const maxAbs = Math.max(0.5, ...groups.map(group => Math.abs(group.value)), Math.abs(total));
-  const row = (label, value, extra = "") => `
-        <div class="probability-stage probability-stage--pull${extra}">
-          <span class="probability-stage-label">${label}</span>
-          ${probabilityCenterBar(value, maxAbs)}
-          <b>${probabilitySigned(value, 2)}</b>
-        </div>`;
+// The two ways the bid can go, from the side of the team that took it.
+function probabilityBidCard(bid, bidderName) {
+  const row = (label, probUs) => {
+    const chance = bid.side === "us" ? probUs : 1 - probUs;
+    const percent = chance === 0 || chance === 1 ? chance * 100 : toDisplayProbabilityPercents(chance).us;
+    return `
+      <div class="probability-race-row">
+        <span>${label}</span>
+        <span class="probability-race-track" aria-hidden="true"><i class="probability-race-fill probability-race-fill--${bid.side}" style="width:${percent}%"></i></span>
+        <b>${percent}%</b>
+      </div>`;
+  };
   return `
-    <div class="probability-card" data-probability-chart="factors">
-      <p class="probability-eyebrow">What is pulling the odds</p>
-      ${groups.map(group => row(group.label, group.value)).join("")}
-      ${row("Combined pull", total, " probability-stage--final")}
-      <p class="probability-note">Right of center favors ${usName}; left favors ${demName}. Numbers are the model's internal log-odds scale, before calibration. Inputs overlap, so read each group as a whole.</p>
+    <div class="probability-card" data-probability-chart="bid">
+      <p class="probability-eyebrow">What ${bid.amount} is worth to ${bidderName}</p>${row("Make it", bid.made)}${row("Go set", bid.set)}
+      <p class="probability-note">The chance ${bidderName} wins the game after each result. 100% or 0% means that result ends it.</p>
     </div>`;
 }
 
-function generateComplexProbabilityBreakdown(scoreDiff, roundsPlayed, labelUs, labelDem, winProb, historicalGames, currentScores, probabilityContext, modelSnapshot, timeline = null) {
-  const usName = escapeHtmlValue(labelUs || "Us");
-  const demName = escapeHtmlValue(labelDem || "Dem");
-  const model = probabilityContext?.model || getActiveRuntimeModel();
-  const games = Array.isArray(historicalGames) ? historicalGames : [];
-  const snapshot = modelSnapshot || getModelProbabilitySnapshotForState(
-    state, model, probabilityContext?.personalization || null, games,
-  );
-  const percent = value => `${(parseFiniteNumber(value, 0.5) * 100).toFixed(1)}%`;
-  const scores = sanitizeTotals(currentScores);
-  const roundCount = Math.max(1, Math.trunc(parseFiniteNumber(roundsPlayed, 1)));
-  const features = snapshot.features;
-  const prior = snapshot.hierarchicalPlayerPrior;
-  const usesPlayerPrior = model.schemaVersion === 2 && Boolean(model.hierarchicalPlayerPrior);
-  const playerAdjustmentActive = snapshot.hierarchicalPlayerPriorActive && !snapshot.personalizationActive;
-
-  // Read the same legacy blend as the calculator only when that model uses it.
-  // The current model never builds or displays this table.
-  let historicalWeight = 0;
-  let historicalProbability = 0.5;
-  let matchingRounds = 0;
-  if (model.metadata?.empiricalBlendEnabled !== false) {
-    const cacheKey = getProbabilityCacheKey(games);
-    if (!PROB_CACHE.has(cacheKey)) PROB_CACHE.set(cacheKey, buildProbabilityIndex(games));
-    const historyCounts = PROB_CACHE.get(cacheKey)[`${roundCount - 1}|${bucketScore(scoreDiff)}`] || { us: 1, dem: 1 };
-    matchingRounds = historyCounts.us + historyCounts.dem - 2;
-    historicalProbability = historyCounts.us / (historyCounts.us + historyCounts.dem);
-    historicalWeight = Math.min(1, Math.log(matchingRounds + 1) / Math.log(31));
+function generateProbabilityBreakdown() {
+  if (!state.showWinProbability || !state.rounds || state.rounds.length === 0 || state.gameOver) {
+    return "";
   }
-  const modelContributes = historicalWeight < 1;
-  const historyContributes = historicalWeight > 0;
-  const personalizationContributes = modelContributes && snapshot.personalizationActive;
-  const playerContributes = modelContributes && playerAdjustmentActive;
-  const trainingGames = Math.max(0, Math.trunc(parseFiniteNumber(model.metadata?.games, 0)));
-  const trainingRounds = Math.max(0, Math.trunc(parseFiniteNumber(model.metadata?.roundSamples, 0)));
-  const featureNames = Array.isArray(model.featureSet) ? model.featureSet : MODEL_FEATURE_SET;
-  const leadText = scoreDiff === 0
-    ? "The score is tied."
-    : `${scoreDiff > 0 ? usName : demName} leads by ${Math.abs(scoreDiff)} points.`;
-  const sourceText = historyContributes
-    ? (modelContributes ? "Game-position model and matching saved results" : "Matching saved results")
-    : (playerContributes ? "Game position and saved player results" : "Game position");
-  const simpleExplanation = historyContributes
-    ? "It compares the recorded position with finished games in your library. Matching results gain more influence as more examples are available."
-    : `It starts with a model learned from finished games, using the score and last completed hand.${usesPlayerPrior ? " Saved results for the named players can then adjust the estimate." : ""}`;
-  const favored = Math.abs(winProb.us - 50) < 0.05 ? "" : winProb.us > 50 ? "us" : "dem";
 
-  const playerStatus = playerContributes
-    ? `For this game, player history moves ${usName} from <strong>${percent(snapshot.baseModelProbUs)}</strong> to <strong>${percent(snapshot.modelProbUs)}</strong> before display rounding and limits.`
-    : prior?.playersWithHistory > 0
-      ? "Saved history is available, but the two sides' adjustments balance out. The game-position estimate stays the same."
-      : "No player adjustment is contributing here. Only the recorded position contributes.";
-  const playerSection = modelContributes && usesPlayerPrior ? `
-    <section class="probability-detail" data-probability-step="players">
-      <h4><span class="probability-badge">2</span>Add what your saved games say about the players</h4>
-      <p>With two named players on each side, the app combines their results from <strong>your saved-game library</strong>. Players with no history start neutral.</p>
-      <p>Small records are pulled toward even odds. A second rating accounts for partners and opponents; regular partners are harder to distinguish.</p>
-      <p class="probability-current-effect">${playerStatus}</p>
-      ${prior?.playersWithHistory > 0 ? `<p class="probability-note">${prior.playersWithHistory} of the 4 current players have saved results. The opponent ratings use ${prior.historyGames} qualifying four-player games across your library.</p>` : ""}
-      <p class="probability-note">Use consistent, distinct names to match records. Finished games update player history; app updates can change the position model.</p>
-    </section>` : "";
+  const games = getRatedGames();
+  const snapshot = getWinProbabilitySnapshot(state, games);
+  const winProb = getWinProbability(state, games);
+  const timeline = buildProbabilityTimeline(games);
+  const { bid, players, mustWin } = snapshot;
+  const labelUs = state.usTeamName || "Us";
+  const labelDem = state.demTeamName || "Dem";
+  const usName = escapeHtmlValue(labelUs);
+  const demName = escapeHtmlValue(labelDem);
+  const roundCount = state.rounds.length;
+  const scores = sanitizeTotals(state.rounds[roundCount - 1]?.runningTotals);
+  const lead = scores.us - scores.dem;
+  const leadText = lead === 0 ? "The score is tied." : `${lead > 0 ? usName : demName} leads by ${Math.abs(lead)} points.`;
+  const percent = value => `${toDisplayProbabilityPercents(value).us}%`;
+  const favored = winProb.us === 50 ? "" : winProb.us > 50 ? "us" : "dem";
+  const handCount = WIN_PROB_MODEL.hands.toLocaleString("en-US");
+  const gameCount = WIN_PROB_MODEL.games.toLocaleString("en-US");
+  const bidderName = bid?.side === "us" ? usName : demName;
+  const playersMove = players.active && winProb.us !== toDisplayProbabilityPercents(snapshot.beforePlayers).us;
 
-  const legacySection = historyContributes ? `
-    <section class="probability-detail" data-probability-step="history">
-      <h4>Use matching saved positions</h4>
-      <p>This model matches the recorded hand number and signed score gap in saved games. Gaps use 20-point bands, plus tied and 161+ bands.</p>
-      <p><strong>${matchingRounds} matching positions</strong>, plus one starting win per side, give ${usName} a smoothed estimate of <strong>${percent(historicalProbability)}</strong>.</p>
-      <p>History weight is <code>min(1, ln(matches + 1) / ln(31))</code>: zero initially, 100% at 30 matches. Here: <strong>${percent(historicalWeight)} history</strong> and <strong>${percent(1 - historicalWeight)} model</strong>.</p>
-      <div class="probability-weight" role="img" aria-label="${percent(historicalWeight)} saved history, ${percent(1 - historicalWeight)} model">
-        <span class="probability-weight-history" style="width:${(historicalWeight * 100).toFixed(1)}%"></span><span class="probability-weight-model"></span>
-      </div>
-      <p class="probability-note probability-weight-key"><span>Saved history</span><span>Model</span></p>
-    </section>` : "";
+  const sources = ["the score", bid && `the ${bid.amount} bid`, players.active && "saved player results"].filter(Boolean);
+  const sourceText = sources.length > 1 ? `${sources.slice(0, -1).join(", ")} and ${sources[sources.length - 1]}` : sources[0];
 
-  const personalizationSection = personalizationContributes ? `
-    <section class="probability-detail" data-probability-step="personalization">
-      <h4>Adjust the model to your saved results</h4>
-      <p>Local calibration from your saved games changes ${usName} from <strong>${percent(snapshot.baseModelProbUs)}</strong> to <strong>${percent(snapshot.modelProbUs)}</strong> before any saved-position blend.</p>
-    </section>` : "";
+  const stages = [{ label: "Score", us: toDisplayProbabilityPercents(snapshot.score).us }];
+  if (bid) stages.push({ label: `Bid of ${bid.amount}`, us: toDisplayProbabilityPercents(snapshot.beforePlayers).us });
+  if (players.active) stages.push({ label: "Player history", us: winProb.us });
 
-  const usesScoreTotals = featureNames.includes("diff_x_score_sum");
-  const interactionExample = usesScoreTotals ? "lead × combined score" : "lead × last hand's point difference";
-  const weightedScore = features ? featureNames.reduce((sum, name) => (
-    sum + parseFiniteNumber(model.coefficients?.[name], 0) * parseFiniteNumber(features[name], 0)
-  ), parseFiniteNumber(model.intercept, 0)) : null;
-  const calibrationSlope = parseFiniteNumber(model.calibration?.slope, 1);
-  const calibrationIntercept = parseFiniteNumber(model.calibration?.intercept, 0);
-  const calibrationText = calibrationSlope === 1 && calibrationIntercept === 0
-    ? "Calibration is neutral here (slope 1, offset 0), leaving the percentage unchanged."
-    : `This model then calibrates those odds with slope ${calibrationSlope} and offset ${calibrationIntercept}.`;
-  const mathSection = modelContributes ? `
-    <details class="probability-math" data-probability-step="math">
-      <summary tabindex="0">The math behind this estimate</summary>
-      <div class="probability-math-body">
-        <p>The ${featureNames.length} inputs include lead × hand index and ${interactionExample}. Weights act together; they are not percentage-point bonuses.</p>
-        <p><code>z = intercept + sum(weight × input)</code><br><code>sigmoid(z) = 1 / (1 + exp(−z))</code></p>
-        ${weightedScore !== null ? `<p>Here, <code>z = ${weightedScore.toFixed(4)}</code>, giving <strong>${percent(snapshot.rawModelProbUs)}</strong> for ${usName}.</p>` : ""}
-        <p>Calibration operates on log-odds: <code>logit(p) = ln(p / (1 − p))</code>. ${escapeHtmlValue(calibrationText)}</p>
-        ${usesPlayerPrior && !personalizationContributes ? `
-        <p>Smoothed player win rate: <code>(wins + ${model.hierarchicalPlayerPrior.betaAlpha}) / (games + ${2 * model.hierarchicalPlayerPrior.betaAlpha})</code>. <code>W</code> compares the sides' average player log-odds; <code>R</code> compares their average opponent-adjusted ratings.</p>
-        <p>Ratings fit four-player results with a penalty toward neutral. Correction: <code>c = ${model.hierarchicalPlayerPrior.playerWinLogOddsCoefficient} × W + ${model.hierarchicalPlayerPrior.opponentAdjustedCoefficient} × R</code>. Apply it as <code>p = sigmoid(logit(base) + c)</code>, not added percentage points.</p>
-        <p>Here, <code>c = ${parseFiniteNumber(prior?.correction, 0).toFixed(4)}</code>. Zero leaves the base unchanged.</p>` : ""}
-        ${personalizationContributes ? `<p>The local calibration applies <code>sigmoid(slope × logit(base) + offset)</code> using the active calibration learned from your saved games.</p>` : ""}
-        ${historyContributes ? `<p>The final blend is <code>p = history weight × history estimate + (1 − history weight) × model estimate</code>.</p>` : ""}
-        <p>Hand ${roundCount} uses index ${roundCount - 1}. Momentum is zero on the first hand, then measures the change in lead.</p>
-      </div>
-    </details>` : "";
+  const playerStatus = playersMove
+    ? `For this game, player history moves ${usName} from <strong>${percent(snapshot.beforePlayers)}</strong> to <strong>${winProb.us}%</strong>.`
+    : players.playersWithHistory > 0
+      ? "Saved history is available, but the two sides are close enough that it does not change the number."
+      : "No saved results for these players yet, so nothing is added here.";
 
-  // Every stage that really contributes, in the order the calculator applies it.
-  const stages = [];
-  if (modelContributes) stages.push({ label: "Game position", prob: parseFiniteNumber(snapshot.baseModelProbUs, 0.5) });
-  if (personalizationContributes || playerContributes) {
-    stages.push({ label: personalizationContributes ? "Your calibration" : "Player history", prob: parseFiniteNumber(snapshot.modelProbUs, 0.5) });
-  }
-  if (historyContributes) stages.push({ label: "Saved results", prob: historicalProbability });
-  stages.push({ label: "Shown", prob: winProb.us / 100, final: true });
-  const stageChart = stages.length > 2 ? probabilityStageChart(stages, usName) : "";
-  const factorChart = features && modelContributes ? probabilityFactorChart(model, features, featureNames, usName, demName) : "";
-  const paperStart = timeline?.[0]?.prob === null ? timeline[0] : null;
+  const paperStart = timeline[0].prob === null ? timeline[0] : null;
   const estimates = paperStart ? timeline.slice(1) : timeline;
-  const timelineSection = Array.isArray(timeline) && timeline.length > 1 ? `
-      <section class="probability-card probability-timeline" data-probability-section="timeline" aria-labelledby="probabilityTimelineTitle">
-        <h3 id="probabilityTimelineTitle">How the odds moved</h3>
-        <p class="probability-note">${paperStart ? `Paper score ${probabilityScore(paperStart.us)} – ${probabilityScore(paperStart.dem)}. Estimates begin with the first tracked hand. ` : ""}Tap or drag across the chart to see any hand.</p>
-        ${probabilityTimelineChart(estimates, usName, demName, escapeHtmlValue(probabilityShortName(labelUs || "Us")), escapeHtmlValue(probabilityShortName(labelDem || "Dem")))}
-        ${estimates.length > 1 ? probabilitySwingChart(estimates, usName, demName) : ""}
-      </section>` : "";
+  const prior = WIN_PROB_MODEL.players;
 
   return `
     <div class="probability-explanation">
       <section class="probability-live" data-probability-section="estimate" aria-labelledby="probabilityLiveTitle">
         <h3 id="probabilityLiveTitle">The estimate right now</h3>
         <div class="grid grid-cols-2 gap-4 mb-4">
-          <div class="probability-team probability-team--us"><span>${usName}</span><strong>${winProb.us.toFixed(1)}%</strong>${favored === "us" ? '<em class="probability-favored">Favored</em>' : ""}</div>
-          <div class="probability-team probability-team--dem"><span>${demName}</span><strong>${winProb.dem.toFixed(1)}%</strong>${favored === "dem" ? '<em class="probability-favored">Favored</em>' : ""}</div>
+          <div class="probability-team probability-team--us"><span>${usName}</span><strong>${winProb.us}%</strong>${favored === "us" ? '<em class="probability-favored">Favored</em>' : ""}</div>
+          <div class="probability-team probability-team--dem"><span>${demName}</span><strong>${winProb.dem}%</strong>${favored === "dem" ? '<em class="probability-favored">Favored</em>' : ""}</div>
         </div>
         ${probabilitySplitBar(winProb.us, usName, demName)}
-        <p class="probability-hand-summary">After hand ${roundCount}: <strong>${probabilityScore(scores.us)} to ${probabilityScore(scores.dem)}</strong>. ${leadText}</p>
+        <p class="probability-hand-summary">After hand ${roundCount}: <strong>${probabilityScore(scores.us)} to ${probabilityScore(scores.dem)}</strong>. ${leadText}${bid ? ` ${bidderName} has bid <strong>${bid.amount}</strong>.` : ""}</p>
         ${probabilityRaceBars(scores, usName, demName)}
-        <p class="probability-note">Based on: ${sourceText}. The percentages add up to 100%.</p>
+        <p class="probability-note">Based on ${sourceText}.</p>
       </section>
+      ${bid ? probabilityBidCard(bid, bidderName) : ""}
 
       <section class="probability-overview probability-card" data-probability-section="overview" aria-labelledby="probabilitySimpleTitle">
         <h3 id="probabilitySimpleTitle">The simple explanation</h3>
-        <p>Win probability estimates each team's chance of <strong>winning the whole game</strong> after the last recorded hand.</p>
-        <p>${simpleExplanation}</p>
+        <p>This is each team's chance of <strong>winning the whole game</strong>.</p>
+        <p>From the current score, the rest of the game is played out hand by hand, using how often bids were made and how the points fell in ${handCount} real hands. The number is how often each side ends up winning. ${bid ? "The bid on the table narrows down the next hand. " : "Choosing a bid updates it. "}Saved results for the named players can then move it.</p>
         ${probabilityDotGrid(winProb.us, usName, demName)}
       </section>
 
-      ${timelineSection}
+      <section class="probability-card probability-timeline" data-probability-section="timeline" aria-labelledby="probabilityTimelineTitle">
+        <h3 id="probabilityTimelineTitle">How the odds moved</h3>
+        <p class="probability-note">${paperStart ? `Paper score ${probabilityScore(paperStart.us)} – ${probabilityScore(paperStart.dem)}. Estimates begin with the first tracked hand. ` : ""}Tap or drag across the chart to see any hand.</p>
+        ${probabilityTimelineChart(estimates, usName, demName, escapeHtmlValue(probabilityShortName(labelUs)), escapeHtmlValue(probabilityShortName(labelDem)))}
+        ${estimates.length > 1 ? probabilitySwingChart(estimates, usName, demName) : ""}
+      </section>
 
       <section class="probability-depth" data-probability-section="details" aria-labelledby="probabilityDetailTitle">
         <h3 id="probabilityDetailTitle">How it is calculated</h3>
-        ${stageChart}
-        ${modelContributes ? `
-        <section class="probability-detail" data-probability-step="model">
-          <h4><span class="probability-badge">1</span>Read the recorded game position</h4>
-          <p>A model called logistic regression turns these inputs into a starting estimate:</p>
-          ${factorChart}
-          <dl class="probability-inputs">
-            <div><dt>The score</dt><dd>Who leads and by how much${usesScoreTotals ? ", plus both teams' totals" : ""}. The same lead can mean different odds early and late.</dd></div>
-            <div><dt>The stage of the game</dt><dd>Hands recorded, combined with the lead and recent result.</dd></div>
-            <div><dt>The last hand</dt><dd>Each side's points and the change in lead. A set is reflected in the bidder's negative points.</dd></div>
-            <div><dt>The last bid</dt><dd>Which side bid and how much, read from the completed hand.</dd></div>
-          </dl>
-          <p>${trainingGames ? `The current model was trained offline from <strong>${trainingGames.toLocaleString("en-US")} completed games${trainingRounds ? ` and ${trainingRounds.toLocaleString("en-US")} recorded game positions` : ""}</strong>. ` : ""}Learned weights connect these inputs to the winner, without simulating future hands.</p>
-          <p class="probability-current-effect">The game-position model gives ${usName} <strong>${percent(snapshot.baseModelProbUs)}</strong> before any player or library adjustment.</p>
-        </section>` : ""}
-        ${playerSection}
-        ${personalizationSection}
-        ${legacySection}
-        <section class="probability-detail" data-probability-step="display">
-          <h4>${modelContributes ? `<span class="probability-badge">${usesPlayerPrior || personalizationContributes || historyContributes ? 3 : 2}</span>` : ""}Show the final percentage</h4>
-          <p>${historyContributes ? "Combine saved results and model using the weights above. " : playerContributes || personalizationContributes ? "The adjusted model estimate becomes the final probability. " : "The game-position estimate becomes the final probability. "}Display limits are <strong>0.1% to 99.9%</strong>, rounded to one decimal. The other side is 100 minus the first, keeping the total at 100%.</p>
-          <p>It updates after a scored hand, a correction, or changes to player names or saved history. The next bid and previewed points are ignored until recorded.</p>
+        ${stages.length > 1 ? probabilityStageChart(stages, usName) : ""}
+        <section class="probability-detail" data-probability-step="score">
+          <h4><span class="probability-badge">1</span>Play out the game from the score</h4>
+          <p>At each possible score, the app knows how often a side wins when the remaining hands go the way real ones did. That comes from ${gameCount} finished games.</p>
+          <p>The game ends the way it does here: make your bid at 500 or more, ${mustWin ? "or" : "have 500 or more when the other side is set, or"} lead by 1,000. “Must win by making bid” is <strong>${mustWin ? "on" : "off"}</strong>, and the odds follow it.</p>
+          <p class="probability-current-effect">The score alone gives ${usName} <strong>${percent(snapshot.score)}</strong>.</p>
+        </section>
+        <section class="probability-detail" data-probability-step="bid">
+          <h4><span class="probability-badge">2</span>Add the bid on the table</h4>
+          <p>Once a side and a bid are chosen, only two things can happen: the bid is made or it goes set. The app weighs both.</p>
+          <p class="probability-current-effect">${bid
+    ? `From the size of the bid and both scores, ${bidderName} should make ${bid.amount} about <strong>${percent(bid.makeChance)}</strong> of the time. That puts ${usName} at <strong>${percent(snapshot.beforePlayers)}</strong>.`
+    : "No bid is chosen right now, so nothing is added here."}</p>
+        </section>
+        <section class="probability-detail" data-probability-step="players">
+          <h4><span class="probability-badge">3</span>Add what your saved games say about the players</h4>
+          <p>With two named players on each side, the app combines their results from <strong>your saved-game library</strong>. Players with no history start neutral, and small records are pulled toward even odds. A second rating accounts for partners and opponents.</p>
+          <p class="probability-current-effect">${playerStatus}</p>
+          ${players.playersWithHistory > 0 ? `<p class="probability-note">${players.playersWithHistory} of the 4 current players have saved results. The opponent ratings use ${players.historyGames} qualifying four-player games across your library. Use the same name for a player every time so their games are matched.</p>` : ""}
         </section>
         <section class="probability-detail" data-probability-step="limits">
           <h4>How to read the number</h4>
-          <p>This predicts the eventual winner, not the next bid. A tied score can still have unequal odds.</p>
-          <p>It cannot see the cards, trump, kitty or future play. Dealer order, elapsed time and the “must win by making bid” setting are not model inputs. One decimal place is display precision, not a claim of accuracy.</p>
+          <p>It cannot see the cards, trump or kitty, and it does not know why someone bid. It updates when a bid is chosen, a hand is scored or corrected, or the players or the rule change. Points you are still typing do not count yet.</p>
+          <p>It is shown as a whole number between <strong>1% and 99%</strong>, because it is an estimate and the game is still going.</p>
         </section>
-        ${mathSection}
+        <details class="probability-math" data-probability-step="math">
+          <summary tabindex="0">The math behind this estimate</summary>
+          <div class="probability-math-body">
+            <p>Score: <code>chance(score) = average of chance(score after the next hand)</code>, over who bids, whether they make it and how the points fall, repeated until it settles. Both chances depend a little on the scores. Past 90% the answer is pulled toward even, because real leads that big were lost more often than the play-out says.</p>
+            <p>Bid: <code>p = make × chance if made + (1 − make) × chance if set</code>.${bid ? ` Here <code>make = ${bid.makeChance.toFixed(3)}</code>.` : ""}</p>
+            <p>Smoothed player win rate: <code>(wins + ${prior.betaAlpha}) / (games + ${2 * prior.betaAlpha})</code>. <code>W</code> compares the sides' average player log-odds; <code>R</code> compares their average opponent-adjusted ratings.</p>
+            <p>Correction: <code>c = ${prior.playerWinLogOddsCoefficient} × W + ${prior.opponentAdjustedCoefficient} × R</code>, applied as <code>sigmoid(logit(p) + c)</code>. Here <code>c = ${players.correction.toFixed(4)}</code>.</p>
+          </div>
+        </details>
       </section>
     </div>
   `;
@@ -444,8 +331,8 @@ function enhanceProbabilityExplanation(root) {
   const svg = chart?.querySelector("svg");
   if (!chart || !svg) return;
   const points = chart.dataset.points.split(";").map(entry => {
-    const [px, py, hand, us, dem, prob] = entry.split(",").map(Number);
-    return { px, py, hand, us, dem, prob };
+    const [px, py, hand, us, dem, prob, bid] = entry.split(",").map(Number);
+    return { px, py, hand, us, dem, prob, bid };
   });
   const usName = chart.dataset.usName;
   const demName = chart.dataset.demName;

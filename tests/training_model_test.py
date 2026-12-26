@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -23,6 +24,97 @@ REPLAY_SPEC = importlib.util.spec_from_file_location(
 REPLAY_MODULE = importlib.util.module_from_spec(REPLAY_SPEC)
 sys.modules[REPLAY_SPEC.name] = REPLAY_MODULE
 REPLAY_SPEC.loader.exec_module(REPLAY_MODULE)
+
+
+PLAY_OUT_MODULE_PATH = MODULE_PATH.parent / "run_play_out_model.py"
+PLAY_OUT_SPEC = importlib.util.spec_from_file_location("rook_play_out_tests", PLAY_OUT_MODULE_PATH)
+PLAY_OUT = importlib.util.module_from_spec(PLAY_OUT_SPEC)
+sys.modules[PLAY_OUT_SPEC.name] = PLAY_OUT
+PLAY_OUT_SPEC.loader.exec_module(PLAY_OUT)
+
+
+def play_out_hand(index, bidder, bid, us, dem, before):
+    after = {"us": before["us"] + us, "dem": before["dem"] + dem}
+    return {
+        "roundIndex": index, "biddingTeam": bidder, "bidAmount": bid,
+        "usPoints": us, "demPoints": dem, "runningTotals": after,
+    }
+
+
+class PlayOutModelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = PLAY_OUT.HandModel(
+            bid_side_weights=np.array([0.03, 0.33]), make_weights=np.array([0.3, -0.1, 0.0, 0.1]),
+            make_per_ten_points=-0.25,
+            made_counts={(130, 50): 3, (150, 30): 3, (360, 0): 1},
+            set_counts={(-130, 70): 3, (-150, 90): 2}, hands=12,
+        )
+        cls.standard = PLAY_OUT.solve(cls.model, False)
+        cls.must_win = PLAY_OUT.solve(cls.model, True)
+
+    def at(self, solved, us, dem):
+        index = lambda score: (score - PLAY_OUT.SOLVE_MIN) // PLAY_OUT.SOLVE_STEP
+        return solved[index(us), index(dem)]
+
+    def test_hands_carry_the_score_before_them_and_skip_penalties(self):
+        start = {"us": 100, "dem": 0}
+        first = play_out_hand(0, "us", 120, 140, 40, start)
+        second = play_out_hand(1, "dem", 130, 60, -130, first["runningTotals"])
+        penalty = play_out_hand(2, "us", 120, 130, -180, second["runningTotals"])
+        hands = PLAY_OUT.collect_hands([{"startingTotals": start, "rounds": [second, penalty, first]}])
+        self.assertEqual(hands.bid.tolist(), [120, 130])
+        self.assertEqual(hands.bidder_points.tolist(), [140, -130])
+        self.assertEqual(hands.other_points.tolist(), [40, 60])
+        self.assertEqual(hands.bidder_total.tolist(), [100, 40])
+        self.assertEqual(hands.other_total.tolist(), [0, 240])
+        self.assertEqual(hands.made.tolist(), [True, False])
+
+    def test_solver_is_fair_and_rewards_points(self):
+        for solved in (self.standard, self.must_win):
+            np.testing.assert_allclose(solved + solved.T, 1.0, atol=1e-12)
+            self.assertAlmostEqual(self.at(solved, 0, 0), 0.5)
+            self.assertGreater(self.at(solved, 300, 0), self.at(solved, 100, 0))
+            self.assertGreater(self.at(solved, 100, 0), 0.5)
+
+    def test_a_score_equals_the_average_over_the_next_hand(self):
+        """The defining property, worked out by hand for one score near the end."""
+        us, dem = 400.0, 450.0
+        us_bids = PLAY_OUT.sigmoid(PLAY_OUT.bid_side_features(us, dem) @ self.model.bid_side_weights)
+        us_makes = PLAY_OUT.sigmoid(PLAY_OUT.make_features(us, dem) @ self.model.make_weights)
+        dem_makes = PLAY_OUT.sigmoid(PLAY_OUT.make_features(dem, us) @ self.model.make_weights)
+        # Any made bid reaches 500; when Us is set Dem always passes 500.
+        dem_set = (3 * self.at(self.standard, 470, 320) + 2 * self.at(self.standard, 490, 300)) / 5
+        expected = us_bids * us_makes + (1 - us_bids) * (1 - dem_makes) * dem_set
+        self.assertAlmostEqual(self.at(self.standard, 400, 450), expected, places=4)
+
+    def test_must_win_by_bid_makes_a_late_lead_worth_less(self):
+        self.assertLess(self.at(self.must_win, 480, 200), self.at(self.standard, 480, 200) - 0.01)
+
+    def test_tables_survive_packing_and_leaders_stay_favorites(self):
+        packed = PLAY_OUT.pack_table(self.standard)
+        table = PLAY_OUT.unpack_table(packed)
+        index = (PLAY_OUT.table_scores() - PLAY_OUT.SOLVE_MIN) // PLAY_OUT.SOLVE_STEP
+        exact = PLAY_OUT.soften(self.standard[np.ix_(index, index)])
+        self.assertLess(np.abs(table - exact).max(), 0.011)
+        np.testing.assert_allclose(table + table.T, 1.0, atol=1e-12)
+        self.assertGreaterEqual(table[np.tril_indices(len(index), -1)].min(), 0.5)
+        self.assertEqual(float(PLAY_OUT.table_chance(table, 600, -400)), 1.0)
+
+    def test_softening_only_touches_chances_past_ninety_percent(self):
+        chances = np.array([0.1003, 0.5, 0.75, 0.9])
+        np.testing.assert_allclose(PLAY_OUT.soften(chances), chances, atol=1e-9)
+        self.assertTrue(0.9 < PLAY_OUT.soften(np.array([0.97]))[0] < 0.97)
+        self.assertAlmostEqual(PLAY_OUT.soften(np.array([0.97]))[0] + PLAY_OUT.soften(np.array([0.03]))[0], 1.0)
+
+    def test_the_app_holds_a_generated_file_with_no_game_data(self):
+        source = PLAY_OUT.RUNTIME_MODULE.read_text(encoding="utf-8")
+        artifact = json.loads(source[source.index("Object.freeze(") + 14:source.rindex(");")])
+        self.assertEqual(PLAY_OUT.runtime_module_source(artifact), source)
+        self.assertEqual(artifact["grid"]["size"], len(PLAY_OUT.table_scores()))
+        self.assertEqual(artifact["players"], PLAY_OUT.PLAYER_PRIOR)
+        self.assertEqual(set(artifact), {"modelId", "games", "hands", "grid", "bids", "players", "tables"})
+        self.assertEqual(sum(count for _, count in artifact["bids"]["madePoints"] + artifact["bids"]["pointsAgainstSet"]) <= artifact["hands"], True)
 
 
 class TrainingModelTests(unittest.TestCase):

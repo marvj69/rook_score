@@ -3,6 +3,7 @@
 module.exports = [
   "js/modules/00-config.js",
   "js/modules/01-state-and-win-prob-render.js",
+  "js/modules/02-win-prob-tables.js",
   "js/modules/02-win-prob-engine.js",
   "js/modules/03-storage-icons-presets.js",
   "js/modules/04-theme-ui-helpers.js",

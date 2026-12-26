@@ -11,7 +11,6 @@ const appModuleFiles = require('../scripts/app-module-files.cjs');
 const voiceScoreCommandHandler = require('../api/voice-score-command.js');
 const paperGamePhotoHandler = require('../api/paper-game-photo.js');
 const bugReportHandler = require('../api/bug-report.js');
-const LEGACY_RUNTIME_MODEL = require('../js/model_runtime_v1.json');
 
 const { setupDomStubs, installLiveDocument } = require('./helpers/dom-stubs.cjs');
 
@@ -95,29 +94,17 @@ const {
   formatLibraryAgo,
   getStatistics,
   sortStatisticsData,
-  bucketScore,
-  getBucketRange,
-  generateComplexProbabilityBreakdown,
   generateProbabilityBreakdown,
   buildProbabilityTimeline,
   enhanceProbabilityExplanation,
-  buildProbabilityIndex,
-  MODEL_FEATURE_SET,
-  LEGACY_MODEL_FEATURE_SET,
-  FALLBACK_RUNTIME_MODEL,
-  PROBABILITY_PERSONALIZATION_KEY,
-  buildModelFeatureVector,
-  extractModelFeaturesFromRoundContext,
-  predictBaseModelProbabilityFromFeatures,
-  normalizeRuntimeModelArtifact,
+  WIN_PROB_MODEL,
+  toDisplayProbabilityPercents,
+  getPlayOutChance,
+  getActiveBid,
+  getPlayOutBidChances,
   getHierarchicalPlayerPriorForState,
-  fitPersonalizationCalibration,
-  ensureProbabilityPersonalizationForGames,
-  getModelProbabilitySnapshotForState,
-  buildWinProbabilityCacheKey,
+  getWinProbabilitySnapshot,
   getWinProbability,
-  calculateWinProbabilityComplex,
-  calculateWinProbability,
   validateBid,
   validatePoints,
   isUsableBid,
@@ -248,39 +235,6 @@ function createMockResponse() {
     },
   };
 }
-
-const makeTrainingGames = (numGames = 10, roundsPerGame = 6) => {
-  const games = [];
-  for (let g = 0; g < numGames; g += 1) {
-    const usWins = g % 2 === 0;
-    const rounds = [];
-    let usTotal = 0;
-    let demTotal = 0;
-    for (let r = 0; r < roundsPerGame; r += 1) {
-      const swing = 25 + (r * 5);
-      const usPoints = usWins ? (60 + swing) : (35 - Math.floor(swing / 5));
-      const demPoints = 180 - usPoints;
-      usTotal += usPoints;
-      demTotal += demPoints;
-      rounds.push({
-        roundIndex: r,
-        bidAmount: 130 + ((r % 3) * 5),
-        biddingTeam: r % 2 === 0 ? 'us' : 'dem',
-        usPoints,
-        demPoints,
-        runningTotals: { us: usTotal, dem: demTotal },
-      });
-    }
-
-    games.push({
-      winner: usWins ? 'us' : 'dem',
-      finalScore: { us: usTotal, dem: demTotal },
-      rounds,
-      timestamp: new Date(Date.UTC(2025, 0, 1 + g)).toISOString(),
-    });
-  }
-  return games;
-};
 
 const makeBugReportPayload = (overrides = {}) => ({
   reportId: 'test-report-12345',
@@ -4338,281 +4292,223 @@ test('playersEqual ignores ordering but respects exact casing', () => {
   assert.equal(playersEqual(['Alice', 'Bob'], ['Alice', 'Charlie']), false);
 });
 
-test('bucketScore groups differences into twenty point buckets with caps', () => {
-  assert.equal(bucketScore(1), 20);
-  assert.equal(bucketScore(19), 20);
-  assert.equal(bucketScore(20), 20);
-  assert.equal(bucketScore(21), 40);
-  assert.equal(bucketScore(-1), -20);
-  assert.equal(bucketScore(-37), -40);
-  assert.equal(bucketScore(999), 180);
+// --- Win odds ---
+const oddsState = (us, dem, extra = {}) => ({
+  rounds: [{ biddingTeam: 'dem', bidAmount: 130, usPoints: 0, demPoints: 0, runningTotals: { us, dem } }],
+  ...extra,
+});
+const wonGames = (count, usWins, players = { usPlayers: ['Alice', 'Bob'], demPlayers: ['Cara', 'Dan'] }) => (
+  Array.from({ length: count }, (_, index) => ({ id: `odds-${index}`, winner: index < usWins ? 'us' : 'dem', rounds: [], ...players }))
+);
+
+test('win odds match the Python solver that built the tables', () => {
+  // [must win by bid, Us, Dem, bidder, bid, score only, with the bid, if made, if set], printed by run_play_out_model.py's own functions.
+  const expected = [
+    [false, 300, 0, 'us', 130, 0.784314, 0.778851, 0.898356, 0.587871],
+    [false, 300, 0, 'us', 360, 0.784314, 0.641904, 1, 0.374494],
+    [false, 465, 310, 'dem', 150, 0.719363, 0.760915, 0.450089, 1],
+    [false, 455, 460, 'us', 125, 0.498039, 0.601329, 1, 0],
+    [false, -145, 215, 'dem', 165, 0.19951, 0.257224, 0.072824, 0.401319],
+    [true, 300, 0, 'us', 130, 0.762745, 0.75373, 0.86075, 0.582701],
+    [true, 465, 310, 'dem', 150, 0.664951, 0.64717, 0.454937, 0.795035],
+    [true, 455, 460, 'us', 125, 0.5, 0.743489, 1, 0.356584],
+    [true, -145, 215, 'dem', 165, 0.213113, 0.261916, 0.078186, 0.405488],
+  ];
+  assert.equal(WIN_PROB_MODEL.modelId, 'play-out-485g-3590h-13f008c8', 'a new model needs new numbers here');
+  for (const [mustWin, us, dem, side, bid, score, now, made, set] of expected) {
+    const chances = getPlayOutBidChances(us, dem, side, bid, mustWin);
+    [[getPlayOutChance(us, dem, mustWin), score], [chances.now, now], [chances.made, made], [chances.set, set]].forEach(([actual, wanted]) => {
+      assert.ok(Math.abs(actual - wanted) < 1e-6, `${us}-${dem} ${side} ${bid}: ${actual} vs ${wanted}`);
+    });
+  }
 });
 
-test('bucketScore reserves zero for ties and caps large negative swings', () => {
-  assert.equal(bucketScore(0), 0);
-  assert.equal(bucketScore(-5), -20);
-  assert.equal(bucketScore(-999), -180);
+test('win odds favor the leader, never fall when a side gains points, and mirror when the sides swap', () => {
+  for (const mustWin of [false, true]) {
+    for (let us = -700; us <= 900; us += 25) {
+      for (let dem = -700; dem <= 900; dem += 25) {
+        const chance = getPlayOutChance(us, dem, mustWin);
+        assert.ok(Math.abs(chance + getPlayOutChance(dem, us, mustWin) - 1) < 1e-12, `${us}-${dem} mirrors`);
+        if (us > dem) assert.ok(chance >= 0.5, `${us}-${dem} favors the leader`);
+        // Near 500 a few points are worth nothing; the tables may wobble there by less than a display step.
+        assert.ok(getPlayOutChance(us + 25, dem, mustWin) >= chance - 0.008, `${us}-${dem} plus 25`);
+      }
+    }
+  }
+  assert.equal(getPlayOutChance(0, 0), 0.5);
+  assert.equal(getPlayOutChance(600, -400), 1, 'a 1,000 point spread is a win');
+  assert.equal(getPlayOutChance(-400, 600), 0);
 });
 
-test('getBucketRange labels score buckets with matching signed bucket semantics', () => {
-  assert.equal(getBucketRange(0), '0');
-  assert.equal(getBucketRange(20), '1-20');
-  assert.equal(getBucketRange(-40), '21-40');
-  assert.equal(getBucketRange(180), '161+');
+test('a bid already played does not change the odds: the size of the last bid once flipped them', () => {
+  // At 300-0 after Dem went set, a 360 bid used to drop Us from 79% to 6%.
+  const odds = bid => getWinProbability({
+    rounds: [{ biddingTeam: 'dem', bidAmount: bid, usPoints: 100, demPoints: -bid, runningTotals: { us: 300, dem: 0 } }],
+  }, []).us;
+  assert.deepEqual([130, 180, 360].map(odds), [78, 78, 78]);
 });
 
-test('probability breakdown hides history and personalization when they do not contribute', () => {
-  const html = generateComplexProbabilityBreakdown(
-    -235,
-    3,
-    'Us',
-    'Dem',
-    { us: 39.3, dem: 60.7 },
-    [],
-    { us: -85, dem: 150 },
-    null,
-    {
-      modelId: FALLBACK_RUNTIME_MODEL.modelId,
-      modelProbUs: 0.393,
-      baseModelProbUs: 0.393,
-      personalizationRecord: null,
-      personalizationActive: false,
-    },
-  );
+test('a bid on the table moves the odds between "made" and "set", and a hand that ends the game is certain', () => {
+  for (const mustWin of [false, true]) {
+    for (let own = -200; own < 500; own += 35) {
+      for (let other = -200; other < 500; other += 35) {
+        for (const bid of [20, 100, 130, 180, 360]) {
+          const us = getPlayOutBidChances(own, other, 'us', bid, mustWin);
+          const dem = getPlayOutBidChances(other, own, 'dem', bid, mustWin);
+          const label = `${own}-${other} bid ${bid}`;
+          assert.ok(us.set < us.now && us.now < us.made, label);
+          for (const key of ['now', 'made', 'set']) assert.ok(Math.abs(us[key] + dem[key] - 1) < 1e-12, `${label} ${key} mirrors`);
+          assert.ok(us.makeChance > 0.1 && us.makeChance < 0.9, label);
+          if (own + bid >= 500) assert.equal(us.made, 1, `${label}: making it wins`);
+          if (own + 360 < 500) assert.ok(us.made < 1, `${label}: nothing is won yet`);
+          // A set also ends the game when it puts the sides 1,000 apart, so leave those scores out.
+          if (other >= 460 && other + 360 - (own - bid) < 1000) assert.equal(us.set === 0, !mustWin, `${label}: going set loses unless the rule says otherwise`);
+        }
+      }
+    }
+  }
+  assert.ok(getPlayOutBidChances(200, 200, 'us', 120).makeChance > getPlayOutBidChances(200, 200, 'us', 150).makeChance, 'bigger bids fail more');
+});
 
+test('only a finished bid counts toward the odds', () => {
+  assert.equal(getActiveBid({}), null);
+  assert.equal(getActiveBid({ biddingTeam: 'us', bidAmount: '' }), null);
+  assert.equal(getActiveBid({ biddingTeam: '', bidAmount: '130' }), null);
+  assert.deepEqual(getActiveBid({ biddingTeam: 'us', bidAmount: '130' }), { side: 'us', amount: 130 });
+  assert.deepEqual(getActiveBid({ biddingTeam: 'dem', bidAmount: '', showCustomBid: true, customBidValue: '155' }), { side: 'dem', amount: 155 });
+  // Still on its way to 150, not a bid, or left over from a closed box.
+  assert.equal(getActiveBid({ biddingTeam: 'dem', bidAmount: '', showCustomBid: true, customBidValue: '15' }), null);
+  assert.equal(getActiveBid({ biddingTeam: 'dem', bidAmount: '', showCustomBid: true, customBidValue: '1' }), null);
+  assert.equal(getActiveBid({ biddingTeam: 'dem', bidAmount: '', showCustomBid: false, customBidValue: '155' }), null);
+  for (const bad of ['0', '200', '400', 'abc']) assert.equal(getActiveBid({ biddingTeam: 'us', bidAmount: bad }), null, bad);
+});
+
+test('win odds are whole numbers from 1 to 99 that add up to 100', () => {
+  resetState();
+  assert.deepEqual(getWinProbability({ rounds: [] }, []), { us: 50, dem: 50 });
+  assert.deepEqual(toDisplayProbabilityPercents(0.787), { us: 79, dem: 21 });
+  assert.deepEqual(toDisplayProbabilityPercents(1), { us: 99, dem: 1 });
+  assert.deepEqual(toDisplayProbabilityPercents(0), { us: 1, dem: 99 });
+  for (const [us, dem] of [[500, 0], [0, 500], [495, -480], [80, 120], [10, 0]]) {
+    const odds = getWinProbability(oddsState(us, dem), []);
+    assert.ok(Number.isInteger(odds.us) && odds.us >= 1 && odds.us <= 99, `${us}-${dem}: ${odds.us}`);
+    assert.equal(odds.us + odds.dem, 100);
+    assert.equal(odds.us > odds.dem, us > dem, `${us}-${dem}`);
+  }
+});
+
+test('win odds follow the bid, the "must win by making bid" rule, the players and the saved games', () => {
+  resetState();
+  const odds = (extra, games = []) => getWinProbability(oddsState(490, 200, extra), games).us;
+  assert.equal(odds(), 81);
+  assert.notEqual(odds({ biddingTeam: 'us', bidAmount: '120' }), 81);
+  assert.notEqual(odds({ biddingTeam: 'dem', bidAmount: '120' }), odds({ biddingTeam: 'us', bidAmount: '120' }));
+  assert.equal(odds(), 81, 'clearing the bid brings the first number back');
+
+  setLocalStorage('rookMustWinByBid', true);
+  assert.equal(odds(), 75, 'a set by the other side no longer wins it');
+  setLocalStorage('rookMustWinByBid', false);
+  assert.equal(odds(), 81);
+
+  const named = { usPlayers: ['Alice', 'Bob'], demPlayers: ['Cara', 'Dan'] };
+  const games = wonGames(12, 2);
+  assert.equal(odds(named), 81, 'no history yet');
+  assert.ok(odds(named, games) < 81, 'this pair has mostly lost');
+  assert.ok(odds({ usPlayers: named.demPlayers, demPlayers: named.usPlayers }, games) > 81);
+  assert.equal(odds({}, games), 81, 'unnamed teams have no history');
+  assert.ok(odds(named, wonGames(12, 10)) > 81, 'a list with the same number of games but other results is not mistaken for the first');
+  resetState();
+});
+
+test('player history nudges the odds, mirrors when the sides swap, and never moves a certain result', () => {
+  const pairs = [['Ann', 'Bob'], ['Cy', 'Di'], ['Eve', 'Flo'], ['Ann', 'Di']];
+  const games = [[0, 1, 'us'], [0, 1, 'us'], [1, 2, 'dem'], [2, 0, 'us'], [0, 2, 'us'], [1, 2, 'us'], [0, 1, 'dem'], [2, 3, 'dem'], [3, 2, 'us']]
+    .map(([us, dem, winner]) => ({ winner, usPlayers: pairs[us], demPlayers: pairs[dem], rounds: [] }));
+  const players = { usPlayers: ['Ann', 'Bob'], demPlayers: ['Cy', 'Eve'] };
+  const prior = getHierarchicalPlayerPriorForState(players, games);
+  assert.equal(prior.active, true);
+  assert.equal(prior.historyGames, 9);
+  assert.equal(prior.playersWithHistory, 4);
+  // From a separate scipy fit of the same penalized ratings.
+  assert.ok(Math.abs(prior.playerWinLogOddsDiff - 0.232837) < 1e-5);
+  assert.ok(Math.abs(prior.correction - 0.426904) < 1e-4, String(prior.correction));
+
+  const bid = { biddingTeam: 'us', bidAmount: '130' };
+  const original = getWinProbabilitySnapshot(oddsState(400, 380, { ...players, ...bid }), games);
+  const swapped = getWinProbabilitySnapshot(oddsState(380, 400, {
+    usPlayers: players.demPlayers, demPlayers: players.usPlayers, biddingTeam: 'dem', bidAmount: '130',
+  }), games);
+  assert.ok(original.probUs > original.beforePlayers);
+  assert.ok(Math.abs(original.probUs + swapped.probUs - 1) < 1e-12);
+  assert.equal(original.bid.made, 1, 'making 130 from 400 wins, whoever plays');
+  assert.ok(original.bid.set < original.probUs && original.probUs < 1);
+
+  const unnamed = getHierarchicalPlayerPriorForState({ usPlayers: ['', ''], demPlayers: ['', ''] }, games);
+  assert.equal(unnamed.active, false);
+  assert.equal(unnamed.correction, 0);
+});
+
+const explainOdds = (overrides, games = []) => {
+  resetState();
+  if (games.length) setLocalStorage('savedGames', games);
+  updateState({ ...DEFAULT_STATE, showWinProbability: true, ...overrides });
+  try {
+    return { html: generateProbabilityBreakdown(), odds: getWinProbability(getStateForTests(), getLocalStorage('savedGames', [])), points: buildProbabilityTimeline(getLocalStorage('savedGames', [])) };
+  } finally {
+    updateState({ ...DEFAULT_STATE, rounds: [] });
+    resetState();
+  }
+};
+const explainedRounds = [
+  { biddingTeam: 'us', bidAmount: 120, usPoints: 140, demPoints: 40, runningTotals: { us: 140, dem: 40 } },
+  { biddingTeam: 'dem', bidAmount: 130, usPoints: 40, demPoints: -130, runningTotals: { us: 180, dem: -90 } },
+  { biddingTeam: 'us', bidAmount: 110, usPoints: -110, demPoints: 100, runningTotals: { us: 70, dem: 10 } },
+];
+const namedPlayers = { usPlayers: ['Alice', 'Bob'], demPlayers: ['Cara', 'Dan'], usTeamName: 'Alice & Bob', demTeamName: 'Cara & Dan' };
+
+test('the odds explanation shows the number on the score screen, the path to it, and escapes names', () => {
+  const { html, odds, points } = explainOdds({ rounds: explainedRounds, usTeamName: 'Us & Co', demTeamName: '<b>Dem</b>' });
   assert.ok(html.indexOf('data-probability-section="overview"') < html.indexOf('data-probability-section="details"'));
-  assert.match(html, /Us<\/span><strong>39\.3%/);
-  assert.match(html, /Dem<\/span><strong>60\.7%/);
-  assert.doesNotMatch(html, /data-probability-step="history"/);
-  assert.doesNotMatch(html, /data-probability-step="personalization"/);
-});
-
-test('probability breakdown shows saved history and personalization only when they contribute', () => {
-  const historicalGames = [
-    {
-      winner: 'us',
-      finalScore: { us: 500, dem: 300 },
-      rounds: [
-        { runningTotals: { us: 20, dem: 40 } },
-        { runningTotals: { us: 60, dem: 180 } },
-        { runningTotals: { us: -85, dem: 150 } },
-      ],
-    },
-  ];
-  const personalizationRecord = {
-    schemaVersion: 1,
-    modelId: LEGACY_RUNTIME_MODEL.modelId,
-    slope: 1.1,
-    intercept: 0.1,
-    roundSamples: 60,
-    gameSamples: 10,
-    gamesHash: 'personalized',
-    updatedAt: '2026-07-25T12:00:00.000Z',
-    baseLogLoss: 0.6,
-    personalizedLogLoss: 0.5,
-  };
-  const html = generateComplexProbabilityBreakdown(
-    -235,
-    3,
-    'Us',
-    'Dem',
-    { us: 44.8, dem: 55.2 },
-    historicalGames,
-    { us: -85, dem: 150 },
-    {
-      model: {
-        ...LEGACY_RUNTIME_MODEL,
-        metadata: {
-          ...LEGACY_RUNTIME_MODEL.metadata,
-          empiricalBlendEnabled: true,
-          legacyPersonalizationEnabled: true,
-        },
-      },
-      personalization: personalizationRecord,
-    },
-    {
-      modelId: LEGACY_RUNTIME_MODEL.modelId,
-      modelProbUs: 0.41,
-      baseModelProbUs: 0.393,
-      personalizationRecord,
-      personalizationActive: true,
-    },
-  );
-
-  assert.match(html, /data-probability-step="history"/);
-  assert.match(html, /data-probability-step="personalization"/);
-  assert.match(html, /20\.2% history/);
-  assert.match(html, /79\.8% model/);
-  assert.doesNotMatch(html, /data-probability-step="players"/);
-});
-
-test('runtime v2 probability breakdown explains player strength without legacy blending', () => {
-  const html = generateComplexProbabilityBreakdown(
-    40,
-    2,
-    'North',
-    'South',
-    { us: 61.2, dem: 38.8 },
-    [{
-      winner: 'us',
-      rounds: [
-        { runningTotals: { us: 20, dem: 0 } },
-        { runningTotals: { us: 40, dem: 0 } },
-      ],
-    }],
-    { us: 220, dem: 180 },
-    { model: FALLBACK_RUNTIME_MODEL, personalization: null },
-    {
-      modelId: FALLBACK_RUNTIME_MODEL.modelId,
-      modelProbUs: 0.612,
-      baseModelProbUs: 0.571,
-      personalizationRecord: null,
-      personalizationActive: false,
-      hierarchicalPlayerPriorActive: true,
-      hierarchicalPlayerPrior: {
-        historyGames: 12,
-        playersWithHistory: 4,
-      },
-    },
-  );
-
-  assert.match(html, /data-probability-step="players"/);
-  assert.match(html, /from <strong>57\.1%<\/strong> to <strong>61\.2%/);
-  assert.match(html, /12 qualifying four-player games across your library/);
-  assert.doesNotMatch(html, /data-probability-step="history"/);
-  assert.doesNotMatch(html, /data-probability-step="personalization"/);
-});
-
-test('probability explanation reports real player adjustment and escapes team names', () => {
-  const history = Array.from({ length: 8 }, (_, index) => ({
-    id: `explanation-${index}`, winner: 'us', finalScore: { us: 500, dem: 300 },
-    usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'],
-  }));
-  const current = {
-    usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'],
-    rounds: [
-      { biddingTeam: 'us', bidAmount: 120, usPoints: 140, demPoints: 40, runningTotals: { us: 140, dem: 40 } },
-      { biddingTeam: 'dem', bidAmount: 130, usPoints: 40, demPoints: 140, runningTotals: { us: 180, dem: 180 } },
-    ],
-  };
-  const context = { model: FALLBACK_RUNTIME_MODEL, personalization: null };
-  const snapshot = getModelProbabilitySnapshotForState(current, context.model, null, history);
-  const result = calculateWinProbabilityComplex(current, history, context);
-  const html = generateComplexProbabilityBreakdown(0, 2, '<img src=x onerror=alert(1)>', 'Carol & Dan', result, history, { us: 180, dem: 180 }, context, snapshot);
-
-  assert.equal(snapshot.hierarchicalPlayerPriorActive, true);
-  assert.ok(snapshot.hierarchicalPlayerPrior.correction > 0);
-  assert.ok(html.includes(`c = ${snapshot.hierarchicalPlayerPrior.correction.toFixed(4)}`));
-  assert.ok(html.includes(`to <strong>${(snapshot.modelProbUs * 100).toFixed(1)}%`));
-  assert.ok(html.includes(`<strong>${result.us.toFixed(1)}%</strong>`));
-  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
-  assert.match(html, /Carol &amp; Dan/);
-  assert.doesNotMatch(html, /<img/);
-  assert.doesNotMatch(html, /data-probability-step="history"/);
-});
-
-test('probability explanation distinguishes balanced player history from missing history', () => {
-  const current = {
-    usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'],
-    rounds: [{ biddingTeam: 'us', bidAmount: 120, usPoints: 140, demPoints: 40, runningTotals: { us: 140, dem: 40 } }],
-  };
-  const history = ['us', 'dem'].map(winner => ({
-    winner, usPlayers: current.usPlayers, demPlayers: current.demPlayers,
-  }));
-  const context = { model: FALLBACK_RUNTIME_MODEL, personalization: null };
-  const render = games => {
-    const snapshot = getModelProbabilitySnapshotForState(current, context.model, null, games);
-    return generateComplexProbabilityBreakdown(100, 1, 'Us', 'Dem', calculateWinProbabilityComplex(current, games, context), games, { us: 140, dem: 40 }, context, snapshot);
-  };
-  assert.match(render(history), /history is available, but the two sides' adjustments balance out/);
-  assert.match(render([]), /No player adjustment is contributing here/);
-  assert.doesNotMatch(render([]), /qualifying four-player games/);
-});
-
-test('probability explanation distinguishes display bounds from extreme model estimates', () => {
-  const current = {
-    rounds: [{ biddingTeam: 'us', bidAmount: 120, usPoints: 180, demPoints: 0, runningTotals: { us: 450, dem: -450 } }],
-  };
-  const context = {
-    model: { ...FALLBACK_RUNTIME_MODEL, coefficients: { ...FALLBACK_RUNTIME_MODEL.coefficients, diff: 1 } },
-    personalization: null,
-  };
-  const snapshot = getModelProbabilitySnapshotForState(current, context.model, null, []);
-  const result = calculateWinProbabilityComplex(current, [], context);
-  const html = generateComplexProbabilityBreakdown(900, 1, 'Us', 'Dem', result, [], { us: 450, dem: -450 }, context, snapshot);
-  assert.ok(snapshot.modelProbUs * 100 > 99.9);
-  assert.equal(result.us, 99.9);
-  assert.equal(result.dem, 0.1);
-  assert.match(html, /Us<\/span><strong>99\.9%/);
-  assert.match(html, /Dem<\/span><strong>0\.1%/);
-  assert.match(html, /before any player or library adjustment/);
-});
-
-test('probability explanation charts show the estimate, the hand-by-hand path, and only the stages that contribute', () => {
-  const rounds = [
-    { biddingTeam: 'us', bidAmount: 120, usPoints: 140, demPoints: 40, runningTotals: { us: 140, dem: 40 } },
-    { biddingTeam: 'dem', bidAmount: 130, usPoints: 40, demPoints: -130, runningTotals: { us: 180, dem: -90 } },
-    { biddingTeam: 'us', bidAmount: 110, usPoints: -110, demPoints: 100, runningTotals: { us: 70, dem: 10 } },
-  ];
-  const history = Array.from({ length: 8 }, (_, index) => ({
-    id: `chart-${index}`, winner: 'us', finalScore: { us: 500, dem: 300 },
-    usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'],
-  }));
-  const context = { model: FALLBACK_RUNTIME_MODEL, personalization: null };
-  const build = (games, names = { us: ['Alice', 'Bob'], dem: ['Carol', 'Dan'] }) => {
-    const current = { ...names, usPlayers: names.us, demPlayers: names.dem, rounds };
-    const timeline = [{ hand: 0, us: 0, dem: 0, prob: 50 }, ...rounds.map((round, index) => ({
-      hand: index + 1, us: round.runningTotals.us, dem: round.runningTotals.dem,
-      prob: calculateWinProbabilityComplex({ ...current, rounds: rounds.slice(0, index + 1) }, games, context).us,
-    }))];
-    const result = calculateWinProbabilityComplex(current, games, context);
-    const snapshot = getModelProbabilitySnapshotForState(current, context.model, null, games);
-    return {
-      timeline, result, snapshot,
-      html: generateComplexProbabilityBreakdown(60, 3, 'Us & Co', '<b>Dem</b>', result, games, { us: 70, dem: 10 }, context, snapshot, timeline),
-    };
-  };
-
-  const withPlayers = build(history);
-  const { html, timeline, result } = withPlayers;
-  assert.equal((html.match(/probability-dot--us/g) || []).length + (html.match(/probability-dot--dem/g) || []).length, 100);
-  assert.match(html, /data-probability-chart="timeline"/);
-  assert.equal(html.match(/data-points="([^"]+)"/)[1].split(';').length, rounds.length + 1);
-  assert.equal(timeline[timeline.length - 1].prob, result.us, 'the last point is the number the score screen shows');
-  assert.match(html, /data-probability-chart="swings"/);
-  assert.match(html, /data-probability-chart="stages"/);
-  assert.match(html, /data-probability-chart="factors"/);
-  assert.match(html, /Combined pull/);
-  assert.match(html, /probability-split-us" style="width:/);
-  assert.match(html, /Race to 500/);
-  assert.match(html, /&lt;b&gt;Dem&lt;\/b&gt;/);
-  assert.doesNotMatch(html, /<b>Dem<\/b>/);
-
-  // With no saved history there is no intermediate stage, so no step chart.
-  const noHistory = build([]).html;
-  assert.doesNotMatch(noHistory, /data-probability-chart="stages"/);
-  assert.match(noHistory, /data-probability-chart="factors"/);
-
-  // Without a timeline (for example an older caller) the rest still renders.
-  const plain = generateComplexProbabilityBreakdown(60, 3, 'Us', 'Dem', withPlayers.result, history, { us: 70, dem: 10 }, context, withPlayers.snapshot);
-  assert.doesNotMatch(plain, /data-probability-chart="timeline"/);
-  assert.match(plain, /data-probability-section="estimate"/);
-});
-
-test('probability timeline replays each hand through the live calculator', () => {
-  const rounds = [
-    { biddingTeam: 'us', bidAmount: 120, usPoints: 140, demPoints: 40, runningTotals: { us: 140, dem: 40 } },
-    { biddingTeam: 'dem', bidAmount: 130, usPoints: 40, demPoints: 140, runningTotals: { us: 180, dem: 180 } },
-  ];
-  updateState({ rounds, startingTotals: { us: 0, dem: 0 }, showWinProbability: true, gameOver: false, usPlayers: [], demPlayers: [] });
-  const context = getProbabilityContext([]);
-  const points = buildProbabilityTimeline([], context);
-  assert.deepEqual(points.map(point => point.hand), [0, 1, 2]);
+  assert.ok(html.includes(`<strong>${odds.us}%</strong>`) && html.includes(`<strong>${odds.dem}%</strong>`));
+  assert.equal((html.match(/probability-dot--us/g) || []).length, odds.us);
+  assert.equal((html.match(/probability-dot--us|probability-dot--dem/g) || []).length, 100);
+  assert.deepEqual(points.map(point => point.hand), [0, 1, 2, 3]);
   assert.equal(points[0].prob, 50);
-  assert.equal(points[2].prob, getWinProbability({ rounds }, [], context).us);
-  assert.match(generateProbabilityBreakdown(), /data-probability-chart="timeline"/);
-  updateState({ rounds: [] });
-  assert.equal(generateProbabilityBreakdown(), '');
+  assert.equal(points.at(-1).prob, odds.us, 'the last point is the number the score screen shows');
+  assert.equal(html.match(/data-points="([^"]+)"/)[1].split(';').length, 4);
+  assert.match(html, /data-probability-chart="swings"/);
+  assert.match(html, /Race to 500/);
+  assert.match(html, /Us &amp; Co/);
+  assert.match(html, /&lt;b&gt;Dem&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /<b>Dem<\/b>|NaN|undefined/);
+  // The score is the only step: no step chart, no bid card.
+  assert.doesNotMatch(html, /data-probability-chart="(?:stages|bid)"/);
+  assert.match(html, /No bid is chosen right now/);
+  assert.match(html, /No saved results for these players yet/);
+  assert.doesNotMatch(html, /qualifying four-player games/);
+  assert.match(html, /“Must win by making bid” is <strong>off<\/strong>/);
+  assert.equal(explainOdds({ rounds: [] }).html, '');
+});
+
+test('the odds explanation adds the bid on the table and the player history as steps', () => {
+  const games = wonGames(12, 9);
+  const bid = { biddingTeam: 'dem', bidAmount: '150' };
+  const rounds = [...explainedRounds, { biddingTeam: 'dem', bidAmount: 130, usPoints: 40, demPoints: 360, runningTotals: { us: 110, dem: 370 } }];
+  const { html, odds, points } = explainOdds({ rounds, ...namedPlayers, ...bid }, games);
+  assert.deepEqual(points.slice(-2).map(point => [point.hand, point.bid]), [[4, undefined], [4, 150]]);
+  assert.equal(points.at(-1).prob, odds.us);
+  assert.match(html, />Bid<\/text>/);
+  assert.match(html, /has bid <strong>150<\/strong>/);
+  assert.match(html, /What 150 is worth to Cara &amp; Dan/);
+  assert.match(html, /<span>Make it<\/span>[\s\S]*?<b>100%<\/b>/, 'making it ends the game');
+  const steps = [...html.match(/data-probability-chart="stages"[\s\S]*?<\/p>\s*<\/div>/)[0].matchAll(/stage-label">([^<]+)<[\s\S]*?<b>(\d+)%<\/b>/g)];
+  assert.deepEqual(steps.map(step => step[1]), ['Score', 'Bid of 150', 'Player history']);
+  assert.equal(Number(steps.at(-1)[2]), odds.us);
+  assert.match(html, /player history moves Alice &amp; Bob from <strong>\d+%<\/strong> to <strong>\d+%<\/strong>/);
+  assert.match(html, /12 qualifying four-player games across your library/);
+
+  const balanced = explainOdds({ rounds: explainedRounds, ...namedPlayers }, wonGames(12, 6)).html;
+  assert.match(balanced, /Saved history is available, but the two sides are close enough/);
 });
 
 test('a paper score has no opening estimate and the chart starts with the first tracked hand', () => {
@@ -4620,11 +4516,11 @@ test('a paper score has no opening estimate and the chart starts with the first 
   updateState({ startingTotals: { us: 225, dem: 175 }, showWinProbability: true });
   try {
     assert.equal(submitStructuredRound({ biddingTeam: 'us', bidAmount: 125, points: 130 }), true);
-    const points = buildProbabilityTimeline([], getProbabilityContext([]));
+    const points = buildProbabilityTimeline([]);
     assert.deepEqual(points[0], { hand: 0, us: 225, dem: 175, prob: null });
     assert.equal(points[1].us, 355);
     assert.equal(points[1].dem, 225);
-    assert.ok(Number.isFinite(points[1].prob));
+    assert.ok(Number.isInteger(points[1].prob));
     const html = generateProbabilityBreakdown();
     assert.match(html, /Paper score 225 – 175\. Estimates begin with the first tracked hand/);
     assert.equal(html.match(/data-points="([^"]+)"/)[1].split(';').length, 1);
@@ -4632,361 +4528,6 @@ test('a paper score has no opening estimate and the chart starts with the first 
   } finally {
     resetGame();
   }
-});
-
-test('very negative scores preserve the effect of the lead and team symmetry', () => {
-  const position = (us, dem) => buildModelFeatureVector({ diff: us - dem, usTotal: us, demTotal: dem, roundIdx: 1 });
-  const ahead = position(-900, -1000);
-  const behind = position(-1000, -900);
-  assert.equal(ahead.diff_x_score_sum, -30000);
-  assert.equal(ahead.lead_sign_x_score_sum, -300);
-  assert.equal(behind.diff_x_score_sum, -ahead.diff_x_score_sum);
-  assert.equal(position(-50, -100).diff_x_score_sum, -7500);
-  const chance = predictBaseModelProbabilityFromFeatures(ahead);
-  assert.ok(chance > 0.5);
-  assert.ok(Math.abs(chance + predictBaseModelProbabilityFromFeatures(behind) - 1) < 1e-10);
-});
-
-test('model feature set includes all expected runtime features', () => {
-  assert.equal(MODEL_FEATURE_SET.length, 17);
-  assert.equal(LEGACY_MODEL_FEATURE_SET.length, 14);
-  assert.ok(MODEL_FEATURE_SET.includes('diff'));
-  assert.ok(MODEL_FEATURE_SET.includes('momentum_x_round'));
-  assert.ok(MODEL_FEATURE_SET.includes('lead_sign'));
-  assert.ok(MODEL_FEATURE_SET.includes('diff_x_score_sum'));
-  assert.ok(MODEL_FEATURE_SET.includes('target_pressure_diff'));
-});
-
-test('extractModelFeaturesFromRoundContext maps full feature vector correctly', () => {
-  const prevRound = { runningTotals: { us: 45, dem: 135 } };
-  const lastRound = {
-    runningTotals: { us: 200, dem: 190 },
-    bidAmount: 140,
-    biddingTeam: 'Dem',
-    usPoints: 155,
-    demPoints: 55,
-  };
-  const features = extractModelFeaturesFromRoundContext(1, lastRound, prevRound);
-
-  assert.equal(features.diff, 10);
-  assert.equal(features.round_idx, 1);
-  assert.equal(features.momentum, 100);
-  assert.equal(features.bid_amount, 140);
-  assert.equal(features.bidding_team_sign, -1);
-  assert.equal(features.point_delta, 100);
-  assert.equal(features.abs_diff, 10);
-  assert.equal(features.abs_momentum, 100);
-  assert.equal(features.diff_x_round, 10);
-  assert.equal(features.point_delta_x_round, 100);
-  assert.equal(features.bid_x_team, -140);
-  assert.equal(features.diff_x_point_delta, 1000);
-  assert.equal(features.momentum_x_round, 100);
-  assert.equal(features.lead_sign, 1);
-});
-
-test('extractModelFeaturesFromRoundContext normalizes missing bid and team fields', () => {
-  const lastRound = {
-    runningTotals: { us: 20, dem: 60 },
-    usPoints: 20,
-    demPoints: 60,
-  };
-  const features = extractModelFeaturesFromRoundContext(0, lastRound, null);
-  assert.equal(features.bid_amount, 0);
-  assert.equal(features.bidding_team_sign, 0);
-  assert.equal(features.momentum, 0);
-});
-
-test('base model probability matches expected calibrated value for known round sample', () => {
-  const features = buildModelFeatureVector({
-    diff: -90,
-    roundIdx: 0,
-    momentum: 0,
-    bidAmount: 130,
-    biddingTeamSign: -1,
-    pointDelta: -90,
-  });
-
-  const probUs = predictBaseModelProbabilityFromFeatures(features, LEGACY_RUNTIME_MODEL);
-  assert.ok(Math.abs(probUs - 0.3609258237010129) < 1e-9);
-});
-
-test('runtime v2 artifact validates with the promoted hierarchical configuration', () => {
-  const artifact = require('../js/model_runtime_v2.json');
-  const normalized = normalizeRuntimeModelArtifact(artifact);
-
-  assert.ok(normalized);
-  assert.equal(normalized.schemaVersion, 2);
-  assert.equal(normalized.modelId, FALLBACK_RUNTIME_MODEL.modelId);
-  assert.deepEqual(normalized.featureSet, MODEL_FEATURE_SET);
-  assert.equal(normalized.hierarchicalPlayerPrior.betaAlpha, 12);
-  assert.equal(normalized.hierarchicalPlayerPrior.playerWinLogOddsCoefficient, 0.5);
-  assert.equal(normalized.hierarchicalPlayerPrior.opponentAdjustedCoefficient, 0.25);
-  assert.equal(normalized.metadata.empiricalBlendEnabled, false);
-  assert.equal(normalized.metadata.legacyPersonalizationEnabled, false);
-});
-
-test('symmetric v2 feature values negate exactly when team sides swap', () => {
-  const original = buildModelFeatureVector({
-    diff: 120,
-    roundIdx: 2,
-    momentum: 35,
-    bidAmount: 130,
-    biddingTeamSign: 1,
-    pointDelta: 45,
-    usTotal: 310,
-    demTotal: 190,
-  });
-  const swapped = buildModelFeatureVector({
-    diff: -120,
-    roundIdx: 2,
-    momentum: -35,
-    bidAmount: 130,
-    biddingTeamSign: -1,
-    pointDelta: -45,
-    usTotal: 190,
-    demTotal: 310,
-  });
-
-  MODEL_FEATURE_SET.forEach(featureName => {
-    assert.ok(
-      Math.abs(swapped[featureName] + original[featureName]) < 1e-12,
-      featureName,
-    );
-  });
-});
-
-test('runtime v2 applies a local player-strength prior from completed saved games', () => {
-  const historicalGames = Array.from({ length: 12 }, (_, index) => ({
-    winner: index < 9 ? 'us' : 'dem',
-    usPlayers: ['Alice', 'Bob'],
-    demPlayers: ['Cara', 'Dan'],
-    finalScore: index < 9 ? { us: 510, dem: 400 } : { us: 400, dem: 510 },
-    rounds: [{
-      roundIndex: 0,
-      biddingTeam: 'us',
-      bidAmount: 120,
-      usPoints: index < 9 ? 120 : -120,
-      demPoints: index < 9 ? 60 : 180,
-      runningTotals: index < 9 ? { us: 120, dem: 60 } : { us: -120, dem: 180 },
-    }],
-  }));
-  const currentState = {
-    usPlayers: ['Alice', 'Bob'],
-    demPlayers: ['Cara', 'Dan'],
-    rounds: [{
-      runningTotals: { us: 90, dem: 90 },
-      bidAmount: 120,
-      biddingTeam: 'us',
-      usPoints: 90,
-      demPoints: 90,
-    }],
-  };
-
-  const snapshot = getModelProbabilitySnapshotForState(
-    currentState,
-    FALLBACK_RUNTIME_MODEL,
-    null,
-    historicalGames,
-  );
-  assert.equal(snapshot.hierarchicalPlayerPriorActive, true);
-  assert.equal(snapshot.hierarchicalPlayerPrior.playersWithHistory, 4);
-  assert.equal(snapshot.hierarchicalPlayerPrior.historyGames, 12);
-  assert.ok(snapshot.hierarchicalPlayerPrior.correction > 0);
-  assert.ok(snapshot.modelProbUs > snapshot.baseModelProbUs);
-});
-
-test('runtime v2 probability is exactly complementary when team sides swap', () => {
-  const historicalGames = Array.from({ length: 8 }, (_, index) => ({
-    winner: index < 6 ? 'us' : 'dem',
-    usPlayers: ['Alice', 'Bob'],
-    demPlayers: ['Cara', 'Dan'],
-    finalScore: index < 6 ? { us: 510, dem: 400 } : { us: 400, dem: 510 },
-    rounds: [],
-  }));
-  const originalState = {
-    usPlayers: ['Alice', 'Bob'],
-    demPlayers: ['Cara', 'Dan'],
-    rounds: [{
-      runningTotals: { us: 250, dem: 180 },
-      bidAmount: 130,
-      biddingTeam: 'us',
-      usPoints: 145,
-      demPoints: 35,
-    }],
-  };
-  const swappedState = {
-    usPlayers: originalState.demPlayers,
-    demPlayers: originalState.usPlayers,
-    rounds: [{
-      runningTotals: { us: 180, dem: 250 },
-      bidAmount: 130,
-      biddingTeam: 'dem',
-      usPoints: 35,
-      demPoints: 145,
-    }],
-  };
-
-  const original = getModelProbabilitySnapshotForState(
-    originalState,
-    FALLBACK_RUNTIME_MODEL,
-    null,
-    historicalGames,
-  );
-  const swapped = getModelProbabilitySnapshotForState(
-    swappedState,
-    FALLBACK_RUNTIME_MODEL,
-    null,
-    historicalGames,
-  );
-
-  assert.ok(Math.abs(original.baseModelProbUs + swapped.baseModelProbUs - 1) < 1e-12);
-  assert.ok(Math.abs(original.modelProbUs + swapped.modelProbUs - 1) < 1e-12);
-  assert.ok(Math.abs(
-    original.hierarchicalPlayerPrior.correction
-    + swapped.hierarchicalPlayerPrior.correction
-  ) < 1e-12);
-});
-
-test('runtime v2 returns neutral player strength when team identities are unavailable', () => {
-  const prior = getHierarchicalPlayerPriorForState(
-    { usPlayers: ['', ''], demPlayers: ['', ''] },
-    [],
-    FALLBACK_RUNTIME_MODEL,
-  );
-  assert.equal(prior.active, false);
-  assert.equal(prior.correction, 0);
-});
-
-test('runtime v2 matches the Python holdout replay when private normalized data is available', { timeout: 30_000 }, t => {
-  const normalizedPath = path.join(
-    repoRoot,
-    'Logistic Regression Model',
-    'generated',
-    'games_normalized_v2.json',
-  );
-  const reportPath = path.join(
-    repoRoot,
-    'Logistic Regression Model',
-    'generated',
-    'engine_replay_report_v2.json',
-  );
-  const candidateReportPath = path.join(
-    repoRoot,
-    'Logistic Regression Model',
-    'generated',
-    'candidate_training_report_v2.json',
-  );
-  if (!existsSync(normalizedPath) || !existsSync(reportPath) || !existsSync(candidateReportPath)) {
-    t.skip('private normalized training snapshot is not present');
-    return;
-  }
-
-  const normalized = JSON.parse(readFileSync(normalizedPath, 'utf8'));
-  const games = [...normalized.games].sort((a, b) => (
-    a.completedAt.localeCompare(b.completedAt) || a.gameId.localeCompare(b.gameId)
-  ));
-  const fitEnd = Math.trunc(games.length * 0.65);
-  const selectionEnd = fitEnd + Math.trunc(games.length * 0.10);
-  const calibrationEnd = selectionEnd + Math.trunc(games.length * 0.10);
-  const replayReport = JSON.parse(readFileSync(reportPath, 'utf8'));
-  const candidateReport = JSON.parse(readFileSync(candidateReportPath, 'utf8'));
-  const selectedName = candidateReport.selectedCandidate.name;
-  const evaluationModel = candidateReport.allCandidateTestResults.find(
-    result => result.name === selectedName,
-  ).model;
-  const hierarchy = replayReport.selection.selectedHierarchicalPrior;
-  const evaluationRuntime = normalizeRuntimeModelArtifact({
-    schemaVersion: 2,
-    modelId: 'holdout-evaluation-only',
-    featureSet: evaluationModel.featureSet,
-    intercept: evaluationModel.intercept,
-    coefficients: evaluationModel.coefficients,
-    calibration: {
-      type: 'platt',
-      slope: evaluationModel.calibration.slope,
-      intercept: evaluationModel.calibration.intercept,
-    },
-    hierarchicalPlayerPrior: {
-      type: 'beta-plus-bradley-terry',
-      betaAlpha: hierarchy.alpha,
-      playerWinLogOddsCoefficient: hierarchy.playerCoefficient,
-      opponentAdjustedL2: hierarchy.opponentAdjustedL2,
-      opponentAdjustedCoefficient: hierarchy.opponentAdjustedCoefficient,
-      optimizer: 'cyclic-coordinate-newton',
-      maximumSweeps: 60,
-      convergenceTolerance: 1e-8,
-    },
-    metadata: {
-      empiricalBlendEnabled: false,
-      legacyPersonalizationEnabled: false,
-    },
-  });
-  assert.ok(evaluationRuntime);
-  const expected = replayReport
-    .test.normalizedCandidatePlusSelectedHierarchicalPrior.roundWeighted;
-  const savedGame = game => ({
-    id: game.gameId,
-    timestamp: game.completedAt,
-    winner: game.winner,
-    finalScore: game.finalScore,
-    rounds: game.rounds,
-    usPlayers: game.teams.us.playerIds,
-    demPlayers: game.teams.dem.playerIds,
-  });
-  const priorByLibrary = new Map();
-  const labels = [];
-  const probabilities = [];
-  const weights = [];
-
-  games.forEach((game, gameIndex) => {
-    const libraryIds = game.provenance.libraryIds;
-    if (gameIndex >= calibrationEnd) {
-      const nonterminalRounds = game.rounds.filter(round => !round.terminal);
-      libraryIds.forEach(libraryId => {
-        const history = priorByLibrary.get(libraryId) || [];
-        nonterminalRounds.forEach((round, roundIndex) => {
-          const stateForRound = {
-            usPlayers: game.teams.us.playerIds,
-            demPlayers: game.teams.dem.playerIds,
-            rounds: nonterminalRounds.slice(0, roundIndex + 1),
-          };
-          const snapshot = getModelProbabilitySnapshotForState(
-            stateForRound,
-            evaluationRuntime,
-            null,
-            history,
-          );
-          labels.push(game.winner === 'us' ? 1 : 0);
-          probabilities.push(snapshot.modelProbUs);
-          weights.push(1 / libraryIds.length);
-        });
-      });
-    }
-    libraryIds.forEach(libraryId => {
-      const history = priorByLibrary.get(libraryId) || [];
-      priorByLibrary.set(libraryId, [...history, savedGame(game)]);
-    });
-  });
-
-  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-  const weightedMean = values => values.reduce(
-    (sum, value, index) => sum + (value * weights[index]),
-    0,
-  ) / totalWeight;
-  const logLoss = weightedMean(probabilities.map((probability, index) => {
-    const clipped = Math.min(1 - 1e-12, Math.max(1e-12, probability));
-    return -(labels[index] * Math.log(clipped) + (1 - labels[index]) * Math.log(1 - clipped));
-  }));
-  const brierScore = weightedMean(probabilities.map(
-    (probability, index) => (probability - labels[index]) ** 2,
-  ));
-  const accuracy = weightedMean(probabilities.map(
-    (probability, index) => Number((probability >= 0.5) === (labels[index] === 1)),
-  ));
-
-  assert.ok(Math.abs(logLoss - expected.logLoss) < 5e-4, `${logLoss} vs ${expected.logLoss}`);
-  assert.ok(Math.abs(brierScore - expected.brierScore) < 5e-4, `${brierScore} vs ${expected.brierScore}`);
-  assert.ok(Math.abs(accuracy - expected.accuracy) < 5e-4, `${accuracy} vs ${expected.accuracy}`);
 });
 
 test('checked-in runtime v2 matches the gated all-data deployment refit when private reports are available', t => {
@@ -5015,345 +4556,6 @@ test('checked-in runtime v2 matches the gated all-data deployment refit when pri
   );
   assert.equal(deployed.metadata.games, generated.metadata.games);
   assert.equal(deployed.metadata.roundSamples, generated.metadata.roundSamples);
-});
-
-test('buildProbabilityIndex aggregates historical outcomes with priors', () => {
-  resetState();
-  const fixedNow = Date.now();
-  const originalNow = Date.now;
-  Date.now = () => fixedNow;
-  try {
-    const historicalGames = [
-      {
-        finalScore: { us: 500, dem: 300 },
-        rounds: [
-          { runningTotals: { us: 120, dem: 40 } },
-          { runningTotals: { us: 220, dem: 120 } },
-        ],
-        timestamp: new Date(fixedNow).toISOString(),
-      },
-      {
-        finalScore: { us: 420, dem: 500 },
-        rounds: [
-          { runningTotals: { us: 0, dem: 60 } },
-        ],
-        timestamp: new Date(fixedNow).toISOString(),
-      },
-    ];
-
-    const table = buildProbabilityIndex(historicalGames);
-    assert.ok(table['0|80']);
-    assert.deepEqual(table['0|80'], { us: 2, dem: 1 });
-    assert.deepEqual(table['1|100'], { us: 2, dem: 1 });
-    assert.deepEqual(table['0|-60'], { us: 1, dem: 2 });
-  } finally {
-    Date.now = originalNow;
-  }
-});
-
-test('buildProbabilityIndex uses explicit saved winner over final score leader', () => {
-  const historicalGames = [
-    {
-      winner: 'us',
-      finalScore: { us: 480, dem: 520 },
-      rounds: [{ runningTotals: { us: 10, dem: 0 } }],
-    },
-  ];
-
-  const table = buildProbabilityIndex(historicalGames);
-  assert.deepEqual(table['0|20'], { us: 2, dem: 1 });
-});
-
-test('buildProbabilityIndex weights games equally and skips invalid games', () => {
-  resetState();
-  const fixedNow = new Date('2025-01-15T00:00:00Z').valueOf();
-  const fourteenDays = 14 * 86_400_000;
-  const historicalGames = [
-    {
-      finalScore: { us: 400, dem: 320 },
-      rounds: [{ runningTotals: { us: 140, dem: 80 } }],
-      timestamp: new Date(fixedNow).toISOString(),
-    },
-    {
-      finalScore: { us: 410, dem: 360 },
-      rounds: [
-        { runningTotals: { us: 160, dem: 100 } },
-        {},
-      ],
-      timestamp: new Date(fixedNow - fourteenDays).toISOString(),
-    },
-    {
-      // Missing finalScore should be ignored entirely
-      rounds: [{ runningTotals: { us: 100, dem: 40 } }],
-      timestamp: new Date(fixedNow).toISOString(),
-    },
-    {
-      finalScore: { us: 330, dem: 420 },
-      rounds: [{}],
-      timestamp: new Date(fixedNow).toISOString(),
-    },
-  ];
-
-  const table = buildProbabilityIndex(historicalGames);
-  const key = '0|60';
-  assert.ok(table[key]);
-  assert.deepEqual(table[key], { us: 3, dem: 1 });
-  // Missing or empty runningTotals entries should not create additional buckets
-  assert.equal(table['1|0'], undefined);
-});
-
-test('buildProbabilityIndex ignores timestamps when aggregating', () => {
-  resetState();
-  const historicalGames = [
-    {
-      finalScore: { us: 500, dem: 300 },
-      rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-      timestamp: undefined,
-    },
-    {
-      finalScore: { us: 500, dem: 300 },
-      rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-      timestamp: 'not-a-date',
-    },
-  ];
-
-  const table = buildProbabilityIndex(historicalGames);
-  assert.deepEqual(table['0|0'], { us: 3, dem: 1 });
-});
-
-test('buildProbabilityIndex does not bias ties toward a team', () => {
-  resetState();
-  const fixedNow = new Date('2025-02-01T00:00:00Z').valueOf();
-  const originalNow = Date.now;
-  Date.now = () => fixedNow;
-  try {
-    const historicalGames = [
-      {
-        finalScore: { us: 500, dem: 500 },
-        rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-        timestamp: new Date(fixedNow).toISOString(),
-      },
-    ];
-
-    const table = buildProbabilityIndex(historicalGames);
-    assert.deepEqual(table['0|0'], { us: 1.5, dem: 1.5 });
-  } finally {
-    Date.now = originalNow;
-  }
-});
-
-test('calculateWinProbabilityComplex keeps small leads separated by team', () => {
-  const historicalGames = Array.from({ length: 30 }, (_, index) => ({
-    winner: 'us',
-    finalScore: { us: 500 + index, dem: 300 },
-    rounds: [{ runningTotals: { us: 10, dem: 0 } }],
-  }));
-  const usSmallLead = { rounds: [{ runningTotals: { us: 10, dem: 0 } }] };
-  const demSmallLead = { rounds: [{ runningTotals: { us: 0, dem: 10 } }] };
-
-  const table = buildProbabilityIndex(historicalGames);
-  assert.deepEqual(table['0|20'], { us: 31, dem: 1 });
-  assert.equal(table['0|-20'], undefined);
-
-  const legacyContext = { model: LEGACY_RUNTIME_MODEL, personalization: null };
-  const usLeadProb = calculateWinProbabilityComplex(usSmallLead, historicalGames, legacyContext);
-  const demLeadProb = calculateWinProbabilityComplex(demSmallLead, historicalGames, legacyContext);
-  assert.ok(usLeadProb.us > 90);
-  assert.ok(demLeadProb.us < usLeadProb.us);
-});
-
-test('calculateWinProbabilityComplex blends empirical and model probabilities', () => {
-  resetState();
-  const fixedNow = Date.now();
-  const originalNow = Date.now;
-  Date.now = () => fixedNow;
-  try {
-    const state = {
-      rounds: [
-        { runningTotals: { us: 120, dem: 60 } },
-        { runningTotals: { us: 220, dem: 160 } },
-      ],
-    };
-
-    const historicalGames = [
-      {
-        finalScore: { us: 500, dem: 350 },
-        rounds: [
-          { runningTotals: { us: 80, dem: 40 } },
-          { runningTotals: { us: 200, dem: 150 } },
-        ],
-        timestamp: new Date(fixedNow).toISOString(),
-      },
-      {
-        finalScore: { us: 360, dem: 500 },
-        rounds: [
-          { runningTotals: { us: 40, dem: 80 } },
-          { runningTotals: { us: 130, dem: 190 } },
-        ],
-        timestamp: new Date(fixedNow).toISOString(),
-      },
-      {
-        finalScore: { us: 500, dem: 250 },
-        rounds: [
-          { runningTotals: { us: 60, dem: 20 } },
-          { runningTotals: { us: 190, dem: 120 } },
-        ],
-        timestamp: new Date(fixedNow).toISOString(),
-      },
-    ];
-
-    const result = calculateWinProbabilityComplex(state, historicalGames);
-    assert.ok(result.us >= 0 && result.us <= 100);
-    assert.ok(result.dem >= 0 && result.dem <= 100);
-    assert.notEqual(result.us, 50);
-    assert.equal(Number(result.us.toFixed(1)) + Number(result.dem.toFixed(1)), 100);
-  } finally {
-    Date.now = originalNow;
-  }
-});
-
-test('calculateWinProbabilityComplex cache keys include game content', () => {
-  resetState();
-  const fixedNow = new Date('2025-02-01T00:00:00Z').valueOf();
-  const originalNow = Date.now;
-  Date.now = () => fixedNow;
-  try {
-    const state = {
-      rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-    };
-
-    const iso = new Date(fixedNow).toISOString();
-    const historicalGamesUs = [
-      {
-        finalScore: { us: 500, dem: 300 },
-        rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-        timestamp: iso,
-      },
-      {
-        finalScore: { us: 500, dem: 320 },
-        rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-        timestamp: iso,
-      },
-    ];
-    const historicalGamesDem = [
-      {
-        finalScore: { us: 300, dem: 500 },
-        rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-        timestamp: iso,
-      },
-      {
-        finalScore: { us: 320, dem: 500 },
-        rounds: [{ runningTotals: { us: 0, dem: 0 } }],
-        timestamp: iso,
-      },
-    ];
-
-    const legacyContext = { model: LEGACY_RUNTIME_MODEL, personalization: null };
-    const usFavored = calculateWinProbabilityComplex(state, historicalGamesUs, legacyContext);
-    const demFavored = calculateWinProbabilityComplex(state, historicalGamesDem, legacyContext);
-    assert.ok(usFavored.us > demFavored.us);
-  } finally {
-    Date.now = originalNow;
-  }
-});
-
-test('calculateWinProbabilityComplex returns even odds with no rounds', () => {
-  const result = calculateWinProbabilityComplex({ rounds: [] }, []);
-  assert.deepEqual(result, { us: 50, dem: 50 });
-});
-
-test('calculateWinProbabilityComplex falls back to runtime regression model without history', () => {
-  const state = {
-    rounds: [
-      {
-        runningTotals: { us: 45, dem: 135 },
-        bidAmount: 130,
-        biddingTeam: 'Dem',
-        usPoints: 45,
-        demPoints: 135,
-      },
-      {
-        runningTotals: { us: 200, dem: 190 },
-        bidAmount: 140,
-        biddingTeam: 'dem',
-        usPoints: 155,
-        demPoints: 55,
-      },
-    ],
-  };
-  const snapshot = getModelProbabilitySnapshotForState(state, FALLBACK_RUNTIME_MODEL, null);
-  const result = calculateWinProbabilityComplex(state, []);
-
-  assert.equal(result.us, +(snapshot.modelProbUs * 100).toFixed(1));
-  assert.equal(result.dem, +((1 - snapshot.modelProbUs) * 100).toFixed(1));
-});
-
-test('calculateWinProbabilityComplex favors opponent when trailing with no data', () => {
-  const state = {
-    rounds: [
-      { runningTotals: { us: 80, dem: 120 } },
-    ],
-  };
-  const result = calculateWinProbabilityComplex(state, []);
-  assert.ok(result.dem > result.us);
-  assert.equal(result.us + result.dem, 100);
-});
-
-test('calculateWinProbabilityComplex never returns 0% or 100% endpoints', () => {
-  const usLocked = calculateWinProbabilityComplex({
-    rounds: [
-      { runningTotals: { us: 500, dem: 0 } },
-    ],
-  }, []);
-  assert.ok(usLocked.us < 100);
-  assert.ok(usLocked.dem > 0);
-
-  const demLocked = calculateWinProbabilityComplex({
-    rounds: [
-      { runningTotals: { us: 0, dem: 500 } },
-    ],
-  }, []);
-  assert.ok(demLocked.us > 0);
-  assert.ok(demLocked.dem < 100);
-});
-
-test('calculateWinProbability proxies to calculateWinProbabilityComplex', () => {
-  const state = {
-    rounds: [
-      { runningTotals: { us: 120, dem: 60 } },
-    ],
-  };
-  const historicalGames = [];
-  assert.deepEqual(
-    calculateWinProbability(state, historicalGames),
-    calculateWinProbabilityComplex(state, historicalGames),
-  );
-});
-
-test('fitPersonalizationCalibration returns identity when improvement threshold is not met', () => {
-  const logits = [0, 0, 0, 0, 0, 0];
-  const labels = [0, 1, 0, 1, 0, 1];
-  const result = fitPersonalizationCalibration(logits, labels, { minImprovement: 0.5 });
-
-  assert.equal(result.accepted, false);
-  assert.equal(result.slope, 1);
-  assert.equal(result.intercept, 0);
-  assert.equal(result.personalizedLogLoss, result.baseLogLoss);
-});
-
-test('fitPersonalizationCalibration accepts calibration when log loss improves', () => {
-  const logits = [-1, -0.6, -0.2, 0.2, 0.6, 1];
-  const labels = [0, 0, 0, 1, 1, 1];
-  const result = fitPersonalizationCalibration(logits, labels, {
-    epochs: 5000,
-    minImprovement: 1e-8,
-    maxSlope: 100,
-    maxAbsIntercept: 20,
-  });
-
-  assert.equal(result.accepted, true);
-  assert.ok(result.personalizedLogLoss < result.baseLogLoss);
-  assert.notEqual(result.slope, 1);
 });
 
 
@@ -5510,119 +4712,6 @@ test('only a side with no players of its own counts as guessed from the dealing 
   assert.equal(rematchNeedsTeamChoice({ dealers, usPlayers: ['Alice', 'Carol'], demPlayers: ['Bob', 'Dan'] }), false);
 });
 
-test('ensureProbabilityPersonalizationForGames stores personalization record from saved games', () => {
-  resetState();
-  const games = makeTrainingGames(10, 6);
-  const record = ensureProbabilityPersonalizationForGames(games, LEGACY_RUNTIME_MODEL, { force: true });
-  const stored = JSON.parse(localStorage.getItem(PROBABILITY_PERSONALIZATION_KEY));
-
-  assert.equal(stored.schemaVersion, 1);
-  assert.equal(stored.modelId, LEGACY_RUNTIME_MODEL.modelId);
-  assert.equal(stored.gameSamples, 10);
-  assert.equal(stored.roundSamples, 60);
-  assert.equal(record.gamesHash, stored.gamesHash);
-});
-
-test('runtime v2 disables the legacy global personalization fit', () => {
-  resetState();
-  const record = ensureProbabilityPersonalizationForGames(
-    makeTrainingGames(10, 6),
-    FALLBACK_RUNTIME_MODEL,
-    { force: true },
-  );
-  assert.equal(record, null);
-  assert.equal(localStorage.getItem(PROBABILITY_PERSONALIZATION_KEY), null);
-});
-
-test('ensureProbabilityPersonalizationForGames does not recompute when hash is unchanged', () => {
-  resetState();
-  const games = makeTrainingGames(10, 6);
-  ensureProbabilityPersonalizationForGames(games, LEGACY_RUNTIME_MODEL, { force: true });
-  const firstStored = JSON.parse(localStorage.getItem(PROBABILITY_PERSONALIZATION_KEY));
-
-  const secondRecord = ensureProbabilityPersonalizationForGames(games, LEGACY_RUNTIME_MODEL);
-  const secondStored = JSON.parse(localStorage.getItem(PROBABILITY_PERSONALIZATION_KEY));
-
-  assert.equal(secondRecord.gamesHash, firstStored.gamesHash);
-  assert.equal(secondStored.updatedAt, firstStored.updatedAt);
-});
-
-test('win probability cache key and output change when personalization parameters change', () => {
-  resetState();
-  const state = {
-    rounds: [
-      {
-        runningTotals: { us: 160, dem: 80 },
-        bidAmount: 130,
-        biddingTeam: 'us',
-        usPoints: 160,
-        demPoints: 80,
-      },
-    ],
-  };
-  const historicalGames = [];
-  const common = {
-    schemaVersion: 1,
-    modelId: LEGACY_RUNTIME_MODEL.modelId,
-    roundSamples: 120,
-    gameSamples: 20,
-    gamesHash: '0',
-    updatedAt: '2026-02-06T00:00:00.000Z',
-    baseLogLoss: 0.5,
-  };
-  const contextA = {
-    model: LEGACY_RUNTIME_MODEL,
-    personalization: { ...common, slope: 1, intercept: 0, personalizedLogLoss: 0.49 },
-  };
-  const contextB = {
-    model: LEGACY_RUNTIME_MODEL,
-    personalization: { ...common, slope: 2, intercept: 0, personalizedLogLoss: 0.45 },
-  };
-
-  const keyA = buildWinProbabilityCacheKey(state, historicalGames, contextA);
-  const keyB = buildWinProbabilityCacheKey(state, historicalGames, contextB);
-  assert.notEqual(keyA, keyB);
-
-  const first = getWinProbability(state, historicalGames, contextA);
-  const second = getWinProbability(state, historicalGames, contextB);
-  assert.notEqual(first.us, second.us);
-});
-
-test('win probability cache key changes when current round model features change', () => {
-  const historicalGames = [];
-  const context = { model: FALLBACK_RUNTIME_MODEL, personalization: null };
-  const directBidState = {
-    rounds: [
-      {
-        runningTotals: { us: 160, dem: 140 },
-        bidAmount: 120,
-        biddingTeam: 'us',
-        usPoints: 160,
-        demPoints: 140,
-      },
-    ],
-  };
-  const higherBidSameScoreState = {
-    rounds: [
-      {
-        runningTotals: { us: 160, dem: 140 },
-        bidAmount: 180,
-        biddingTeam: 'dem',
-        usPoints: 140,
-        demPoints: 160,
-      },
-    ],
-  };
-
-  const keyA = buildWinProbabilityCacheKey(directBidState, historicalGames, context);
-  const keyB = buildWinProbabilityCacheKey(higherBidSameScoreState, historicalGames, context);
-  assert.notEqual(keyA, keyB);
-
-  const first = getWinProbability(directBidState, historicalGames, context);
-  const second = getWinProbability(higherBidSameScoreState, historicalGames, context);
-  assert.notEqual(first.us, second.us);
-});
-
 // --- Dealer Order & Misdeal Handling Tests ---
 
 test('current dealer accounts for completed rounds and prior misdeals', () => {
@@ -5774,7 +4863,7 @@ test('service worker keeps installed assets together until clients close', () =>
   const source = readFileSync(path.join(repoRoot, 'service-worker.js'), 'utf8');
 
   assert.match(source, /const CACHE_NAME = "rook-cache-[0-9a-f]{16}";/);
-  assert.match(source, /"\.\/js\/model_runtime_v2\.json"/);
+  assert.doesNotMatch(source, /model_runtime/, 'the win-odds model is part of the core bundle');
   assert.match(source, /cache\.addAll\(urlsToCache\.map\(\(url\) => new Request\(url, \{ cache: "reload" \}\)\)\)/);
   assert.doesNotMatch(source, /self\.skipWaiting\(\)/);
   assert.match(source, /self\.clients\.claim\(\)/);
@@ -7455,6 +6544,26 @@ function renderScoreboardWith(overrides) {
   }
 }
 
+test('Pro Mode shows whole-number odds, and what a chosen bid is worth to the side that took it', () => {
+  const rounds = [{ biddingTeam: 'us', bidAmount: 130, usPoints: 140, demPoints: 40, runningTotals: { us: 460, dem: 300 } }];
+  const plain = renderScoreboardWith({ showWinProbability: true, rounds }).html;
+  assert.deepEqual([...plain.matchAll(/>Win: ([^<]+)</g)].map(match => match[1]), ['72%', '28%']);
+  assert.doesNotMatch(plain, /id="bidOdds"/);
+
+  const text = html => html.match(/<p id="bidOdds"[\s\S]*?<\/p>/)[0].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  const us = renderScoreboardWith({ showWinProbability: true, rounds, biddingTeam: 'us', bidAmount: '130', usTeamName: 'A & B' }).html;
+  assert.equal(text(us), 'Win odds for A &amp; B Make it: 100% Go set: 38%');
+  assert.match(us, />Win: 75%</);
+  const dem = renderScoreboardWith({ showWinProbability: true, rounds, biddingTeam: 'dem', bidAmount: '150' }).html;
+  assert.equal(text(dem), 'Win odds for Dem Make it: 55% Go set: 0%');
+
+  const noBid = renderScoreboardWith({ showWinProbability: true, rounds, biddingTeam: 'us', bidAmount: '' }).html;
+  assert.doesNotMatch(noBid, /id="bidOdds"/, 'nothing about a bid until one is finished');
+  const nothing = /id="bidOdds"|>Win: /;
+  assert.doesNotMatch(renderScoreboardWith({ showWinProbability: true, rounds: [], biddingTeam: 'us', bidAmount: '130' }).html, nothing, 'before the first hand');
+  assert.doesNotMatch(renderScoreboardWith({ showWinProbability: false, rounds, biddingTeam: 'us', bidAmount: '130' }).html, nothing, 'Pro Mode off');
+});
+
 test('a long unbroken team name is clipped or wrapped everywhere it appears on the scoreboard', () => {
   const name = 'W'.repeat(60);
   const { html } = renderScoreboardWith({ usTeamName: name, demTeamName: 'Dem', biddingTeam: 'us', bidAmount: '130' });
@@ -7484,7 +6593,7 @@ test('the layout helpers behind long names, the Win pill and the walkthrough sta
   assert.match(css, /@media \(max-width: 374px\)\s*\{\s*\.team-card-name\s*\{\s*font-size:\s*0\.9375rem/);
   assert.match(rule('.win-pill'), /max-width:\s*100%/, 'the Win pill can never be wider than the card');
   assert.match(rule('.win-pill'), /width:\s*fit-content/);
-  assert.match(css, /@media \(max-width: 374px\)\s*\{\s*\.win-pill\s*\{[^}]*font-size:\s*0\.6875rem/, 'the pill is compact on a 360px phone, where "Win: 52.3%" no longer fits one line at full size');
+  assert.match(css, /@media \(max-width: 374px\)\s*\{\s*\.win-pill\s*\{[^}]*font-size:\s*0\.6875rem/, 'the pill is compact on a 360px phone, where the pill is tight at full size');
   assert.match(css, /@media \(max-height: 520px\)\s*\{[^@]*\.score-keypad-sheet__message\s*\{[^}]*font-size:\s*0\.72rem/, 'the keypad message is compact on short screens');
   assert.match(rule('.onboarding__slide'), /overflow-x:\s*hidden/, 'a slide never scrolls sideways under the swipe to the next one');
   assert.doesNotMatch(rule('.onboarding__slide'), /overscroll-behavior:\s*contain/, 'overscroll-behavior: contain on both axes traps the swipe');

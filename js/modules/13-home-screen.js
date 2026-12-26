@@ -142,11 +142,8 @@ function fileFinishedFriendGames() {
     && typeof game.id === "string" && game.id.startsWith("friends-") && game.id.length <= 200);
   if (!counted) return;
   // What scoring the same game by hand does as it ends and is saved: the teams'
-  // records, and the odds that learn from this library. (Saving has already
-  // cleared the statistics, library and odds caches.) The refresh replaces the
-  // one launch asked for, which was handed the list as it stood before this.
+  // records. (Saving has already cleared the statistics, library and odds caches.)
   recalcTeamsStats();
-  scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
 }
 
 // The line beside "Play vs. Bots": a game waiting there, else the record so far.

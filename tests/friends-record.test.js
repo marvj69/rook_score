@@ -125,6 +125,8 @@ const resetStorage = () => {
   }
 };
 // The odds are refreshed when the app is idle; this lets that happen.
+// How many four-player games the win odds have rated the players from.
+const gamesTheOddsKnow = () => buildHierarchicalPlayerStrengthProfile(inApp('getRatedGames')()).validGames;
 const idle = () => new Promise(resolve => setTimeout(resolve, 5));
 const silently = run => {
   const originalError = console.error;
@@ -445,10 +447,9 @@ test('a game of four people counts everywhere a game scored by hand does', async
   inApp('recalcTeamsStats')();
   const teamsBefore = clone(getLocalStorage('teams'));
   assert.equal(teamsBefore['ann||bob'].gamesPlayed, 1);
-  // At launch the odds are asked to refresh from the library before the waiting games are collected.
+  // The odds have already rated the players from the library before the waiting games are collected.
   await idle();
-  inApp('scheduleProbabilityPersonalizationRefresh')();
-  assert.equal(inApp('pendingPersonalizationRefresh').savedGames.length, 1);
+  assert.equal(gamesTheOddsKnow(), 1);
 
   const names = ['Pat', 'Quinn', 'Rae', 'Sol'];
   const record = friendsRecord(SEEDS.dem, { names, endedAt: NOW - DAY });
@@ -486,17 +487,12 @@ test('a game of four people counts everywhere a game scored by hand does', async
   // Home's "Last game".
   assert.equal(inApp('getLatestSavedGameEntry')().game.id, record.id);
 
-  // Win odds: the game is in the list they read, and the refresh that was waiting now has that list.
+  // Win odds: the game is in the list they read, and the ratings made before it arrived are not reused.
   const rated = inApp('getRatedGames')();
   assert.deepEqual(rated, [tableGame, record]);
-  const pending = inApp('pendingPersonalizationRefresh');
-  assert.deepEqual(pending.savedGames, [tableGame, record]);
-  assert.equal(pending.options.force, true);
   const strength = buildHierarchicalPlayerStrengthProfile(rated);
   assert.equal(strength.validGames, 2);
   for (const name of names) assert.equal(strength.playerRecords.get(name.toLowerCase()).games, 1);
-  await idle();
-  assert.equal(inApp('pendingPersonalizationRefresh'), null);
 
   // The library shows it as any other game, with no badge.
   assert.doesNotMatch(buildSavedGameCard(record, 1), /game-chip--bots/);
@@ -520,7 +516,6 @@ test('a game with a bot at the table is saved and shown, and counts nowhere', as
   inApp('recalcTeamsStats')();
   const teamsBefore = JSON.stringify(getLocalStorage('teams'));
   await idle();
-  assert.equal(inApp('pendingPersonalizationRefresh'), null);
 
   // Pat and Rae played with two bots; later Pat, Quinn, Rae and Sol sat down and a bot filled in for a few hands.
   const names = ['Pat', 'Milo', 'Rae', 'Remy'];
@@ -560,7 +555,6 @@ test('a game with a bot at the table is saved and shown, and counts nowhere', as
 
   // Win odds.
   assert.deepEqual(inApp('getRatedGames')(), [tableGame]);
-  assert.equal(inApp('pendingPersonalizationRefresh'), null, 'the odds are not asked to learn anything');
   const strength = buildHierarchicalPlayerStrengthProfile(inApp('getRatedGames')());
   assert.equal(strength.validGames, 1);
   assert.equal(strength.playerRecords.has('pat'), false);
@@ -628,7 +622,7 @@ test('a game is filed once, however many times and from however many places it a
   assert.equal(getLocalStorage('savedGames').length, 2);
   assert.equal(localStorage.getItem(R.FRIENDS_OUTBOX_KEY), null, 'a game already saved does not wait for ever');
   assert.equal(JSON.stringify(getLocalStorage('teams')), teams);
-  assert.equal(inApp('pendingPersonalizationRefresh'), null, 'nothing new, so nothing is recounted');
+  assert.equal(gamesTheOddsKnow(), 2, 'nothing new, so nothing is counted twice');
 
   // Already saved because another phone on the same account filed it and cloud sync brought it here.
   resetStorage();
@@ -695,7 +689,6 @@ test('a full device keeps the game waiting instead of dropping it', async () => 
   assert.deepEqual(outbox().map(game => game.id), [record.id]);
   assert.deepEqual(getLocalStorage('savedGames'), [tableGame]);
   assert.equal(getLocalStorage('teams')['pat||rae'], undefined, 'and nothing is counted for a game that was not saved');
-  assert.equal(inApp('pendingPersonalizationRefresh'), null);
 
   // Space is made, and the next look files it.
   inApp('fileFinishedFriendGames')();
@@ -747,7 +740,6 @@ test('only well-formed friends games are taken from the waiting list', async () 
   assert.equal(localStorage.getItem('savedGames'), null);
   assert.equal(localStorage.getItem('teams'), null);
   assert.equal(localStorage.getItem(R.FRIENDS_OUTBOX_KEY), null);
-  assert.equal(inApp('pendingPersonalizationRefresh'), null);
 
   // Something that is not a list at all is left alone (the page replaces it the next time it files).
   for (const damaged of ['{not json', '{"id":"friends-x"}', '"friends"', '[]']) {
@@ -793,17 +785,16 @@ test('the keeper looks for friends games at launch, when its page is restored, a
   const solo = { ...clone(game(9)), id: 'bots-lx2k9-6j', mode: 'bots' };
   delete solo.source;
   try {
-    // Launch: both waiting lists are collected, and the odds refresh launch asked for learns of the new game.
+    // Launch: both waiting lists are collected, and the odds learn of the new game.
     setLocalStorage('savedGames', [quickWin('us', NOW - DAY)]);
-    inApp('scheduleProbabilityPersonalizationRefresh')();
+    assert.equal(gamesTheOddsKnow(), 1);
     assert.equal(R.fileFriends(localStorage, game(1)), true);
     assert.equal(R.file(localStorage, solo), true);
     inApp('initializeHomeScreen')();
     assert.deepEqual(ids(), [undefined, solo.id, game(1).id]);
     assert.equal(localStorage.getItem(R.FRIENDS_OUTBOX_KEY), null);
     assert.equal(localStorage.getItem(R.OUTBOX_KEY), null);
-    assert.equal(inApp('pendingPersonalizationRefresh').savedGames.length, 2, 'the hand-scored game and the friends game; not the solo one');
-    assert.equal(inApp('pendingPersonalizationRefresh').options.force, true);
+    assert.equal(gamesTheOddsKnow(), 2, 'the hand-scored game and the friends game; not the solo one');
     assert.equal(getLocalStorage('teams')['pat||rae'].gamesPlayed, 1);
 
     // The back button restores the page as it was left.
