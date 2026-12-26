@@ -23,6 +23,10 @@ Generated artifacts are written with owner-only permissions under
 Model IDs use a canonical hash of the normalized games, excluding export-time
 metadata, so an identical dataset produces the same content fingerprint.
 
+The original v1 trainer, `run_model_and_save_output.py`, reads and writes its
+game files in the same private directory. Real games and team names are never
+committed. The app needs only the fitted weights in `js/model_runtime_v2.json`.
+
 ## Normalization guarantees
 
 - Firebase is queried with the read-only Firestore `documents:runQuery` method.

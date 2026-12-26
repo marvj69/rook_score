@@ -8,6 +8,9 @@ node_modules/
 __pycache__/
 *.py[cod]
 Logistic Regression Model/generated/
+# Real games and team names: private training data, never committed
+games_extracted*.json
+model_output*.json
 
 # Local tooling and scratch directories
 .claude/
