@@ -1238,8 +1238,8 @@ async function applyVoiceScoreAuthAction(action) {
   const signedIn = Boolean(window.firebaseAuth?.currentUser && !window.firebaseAuth.currentUser.isAnonymous);
   if (authAction === "signOut" || (authAction === "toggle" && signedIn)) {
     if (typeof window.signOutUser !== "function") throw new Error("Sign out is not available right now.");
-    await window.signOutUser();
-    return "Signing out.";
+    // Signing out asks about the games on the device first, and that can be cancelled.
+    return await window.signOutUser() === true ? "Signed out." : "Still signed in.";
   }
   if (typeof window.signInWithGoogle !== "function") throw new Error("Sign in is not available right now.");
   // Without a user gesture the popup can be blocked; report that instead of claiming success.

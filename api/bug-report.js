@@ -8,6 +8,7 @@ const {
   getHeader,
   setCorsHeaders,
 } = require("../lib/api-guards.js");
+const { createSharedLimiter } = require("../lib/shared-limits.js");
 
 const RESEND_EMAILS_URL = "https://api.resend.com/emails";
 // The form allows 4,000 + 3,000 characters plus diagnostics; in a script that takes three bytes a
@@ -28,6 +29,14 @@ const rateLimiter = createRateLimiter({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: RATE_LIMIT_MAX_REPORTS,
   message: "Too many reports were submitted. Please try again later.",
+});
+// The same allowance counted across every instance, and how many emails one day may send.
+const usage = createSharedLimiter({
+  name: "bug-report",
+  limits: { windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_MAX_REPORTS, dailyMaxEach: 10, dailyMax: 40 },
+  dailyMaxEnv: "BUG_REPORT_DAILY_LIMIT",
+  message: "Too many reports were submitted. Please try again later.",
+  dailyMessage: "No more reports can be sent today. Please try again tomorrow.",
 });
 
 function readRequestBody(request) {
@@ -311,6 +320,7 @@ async function handler(request, response) {
 
     const report = validateBugReportPayload({ ...payload, reportId });
     rateLimiter.enforce(request, response);
+    await usage.spend(request, response);
     await sendBugReportEmail(report);
     return response.status(200).json({ ok: true, reportId: report.reportId });
   } catch (error) {
@@ -331,4 +341,7 @@ async function handler(request, response) {
 
 module.exports = handler;
 module.exports.validateBugReportPayload = validateBugReportPayload;
-module.exports.resetRateLimitsForTests = () => rateLimiter.reset();
+module.exports.resetRateLimitsForTests = () => {
+  rateLimiter.reset();
+  usage.reset();
+};

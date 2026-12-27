@@ -1109,15 +1109,24 @@ body.home-open .voice-score-control{visibility:hidden;}html.home-boot .home-scre
                 <span class="sheet-row__icon" style="--tone:#d946ef" aria-hidden="true"><svg class="ui-icon"><use href="#dialog-icon-mic"/></svg></span>
                 <span class="sheet-row__text">
                   <span class="sheet-row__title">Help improve voice actions</span>
-                  <span class="sheet-row__desc">Share anonymized voice feedback.</span>
+                  <span class="sheet-row__desc">Share command text, with the names the app knows replaced.</span>
                 </span>
                 <span class="settings-switch">
                   <input type="checkbox" id="voiceImprovementOptInToggle" class="settings-switch__input" />
                   <span class="settings-switch__track" aria-hidden="true"></span>
                 </span>
               </label>
+              <button type="button" onclick="confirmDeleteVoiceFeedback()" class="sheet-row">
+                <span class="sheet-row__icon" style="--tone:#ef4444" aria-hidden="true"><svg class="ui-icon"><use href="#dialog-icon-trash"/></svg></span>
+                <span class="sheet-row__text">
+                  <span class="sheet-row__title">Delete shared voice feedback</span>
+                  <span class="sheet-row__desc">Erase what you have shared so far.</span>
+                </span>
+                <svg class="ui-icon sheet-row__chevron" aria-hidden="true"><use href="#ui-icon-chevron"/></svg>
+              </button>
             </div>
           </div>
+          <p id="voicePrivacyNote" class="hidden sheet-footnote">Voice commands send your recording, player and team names, the current score, and the scores and dates of saved games to an outside AI service that agrees not to store them.</p>
 
           <h3 class="sheet-label">Customize</h3>
           <div class="sheet-group">
@@ -1230,6 +1239,25 @@ body.home-open .voice-score-control{visibility:hidden;}html.home-boot .home-scre
       </form>
     </div>
 
+<!-- Sign-out, and signing in on a device that holds another account's games (filled in by js/firebase-init.js) -->
+    <div id="accountGamesModal" class="hidden modal dialog-modal" role="alertdialog" aria-modal="true" aria-labelledby="accountGamesTitle" aria-describedby="accountGamesMessage accountGamesNote" tabindex="-1">
+      <div class="dialog-card dialog-card--info">
+        <div class="dialog-body">
+          <span class="dialog-icon" aria-hidden="true"><svg aria-hidden="true"><use href="#dialog-icon-info"/></svg></span>
+          <h2 id="accountGamesTitle" class="dialog-title"></h2>
+          <p id="accountGamesMessage" class="dialog-message"></p>
+          <p id="accountGamesNote" class="dialog-note hidden"></p>
+          <p id="accountGamesStatus" class="dialog-status hidden" role="status" aria-live="polite"></p>
+          <p id="accountGamesError" class="dialog-error hidden" role="alert"></p>
+        </div>
+        <div class="dialog-actions dialog-actions--stack">
+          <button type="button" id="accountGamesPrimary" class="dialog-btn dialog-btn--primary"></button>
+          <button type="button" id="accountGamesSecondary" class="dialog-btn dialog-btn--secondary"></button>
+          <button type="button" id="accountGamesCancel" class="dialog-btn dialog-btn--secondary"></button>
+        </div>
+      </div>
+    </div>
+
 <!-- Experimental voice onboarding and optional model-improvement consent -->
     <div id="voiceExperimentalOnboardingModal" class="hidden modal dialog-modal" role="dialog" aria-modal="true" aria-labelledby="voiceExperimentalOnboardingTitle" aria-describedby="voiceExperimentalOnboardingDescription" tabindex="-1">
       <div class="dialog-card dialog-card--wide">
@@ -1237,7 +1265,8 @@ body.home-open .voice-score-control{visibility:hidden;}html.home-boot .home-scre
           <span class="dialog-icon" aria-hidden="true"><svg aria-hidden="true"><use href="#dialog-icon-mic"/></svg></span>
           <p class="dialog-eyebrow">Experimental</p>
           <h2 id="voiceExperimentalOnboardingTitle" class="dialog-title">Enable experimental voice actions</h2>
-          <p id="voiceExperimentalOnboardingDescription" class="dialog-message">Rook Score needs microphone access to process voice commands. Continuing will request permission, then immediately release the microphone without recording.</p>
+          <p id="voiceExperimentalOnboardingDescription" class="dialog-message">Voice commands send your recording to an outside AI service (OpenRouter and the AI companies it uses), with player and team names, the score, and saved games’ scores and dates. Only companies that agree not to store it are used.</p>
+          <p class="dialog-note">Nothing is recorded until you use the mic.</p>
           <label class="dialog-option">
             <input type="checkbox" id="voiceImprovementConsentCheckbox" />
             <span>
@@ -1245,7 +1274,7 @@ body.home-open .voice-score-control{visibility:hidden;}html.home-boot .home-scre
               <span class="dialog-option__body">Optional and off by default. If selected, known player and team names are replaced before the command text, structured action target, limited game state, and outcome are saved. Raw audio is discarded. Avoid saying other private details you don’t want to share.</span>
             </span>
           </label>
-          <p class="dialog-note">You can change this sharing choice later in Settings. Turning it off stops all future submissions.</p>
+          <p class="dialog-note">Stop sharing or delete it later in Settings.</p>
           <p id="voiceExperimentalOnboardingError" class="dialog-error hidden" role="alert"></p>
         </div>
         <div class="dialog-actions dialog-actions--stack">

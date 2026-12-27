@@ -99,6 +99,28 @@ function updateVoiceImprovementConsentUI(isEnabled = isVoiceImprovementOptedIn()
   if (settingsContainer) {
     settingsContainer.classList.toggle("hidden", !isExperimentalFeaturesEnabled());
   }
+  document.getElementById("voicePrivacyNote")?.classList.toggle("hidden", !isExperimentalFeaturesEnabled());
+}
+
+// Erases every feedback sample this account (or this signed-out device) has shared.
+function confirmDeleteVoiceFeedback() {
+  openConfirmationModal(
+    "This erases the voice feedback you have shared. Sharing itself stays as you set it.",
+    async () => {
+      closeConfirmationModal();
+      const deleted = await window.deleteVoiceImprovementSamples?.().catch(() => null) ?? null;
+      if (deleted === null) {
+        showNoticeModal("Your shared feedback could not be deleted. Check your connection and try again.", { title: "Not deleted" });
+      } else {
+        showNoticeModal(
+          deleted ? "Your shared voice feedback is gone." : "There was no shared voice feedback to delete.",
+          { title: deleted ? "Feedback deleted" : "Nothing to delete", tone: "success", icon: "check", buttonLabel: "Done" },
+        );
+      }
+    },
+    closeConfirmationModal,
+    { title: "Delete shared voice feedback?", confirmLabel: "Delete", tone: "danger" },
+  );
 }
 
 function setExperimentalFeaturesEnabled(isEnabled) {

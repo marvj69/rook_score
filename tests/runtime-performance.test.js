@@ -546,7 +546,8 @@ for (const bundled of [false, true]) {
   // Every panel the shared Escape / backdrop handlers know starts hidden, as in the real page.
   const MODAL_IDS = ['noticeModal', 'confirmationModal', 'savedGamesModal', 'viewSavedGameModal', 'aboutModal', 'bugReportModal', 'versionInfoModal',
     'statisticsModal', 'entityStatisticsModal', 'teamSelectionModal', 'resumeGameModal', 'settingsModal', 'themeModal', 'presetEditorModal', 'tableTalkModal',
-    'probabilityModal', 'dealerOrderModal', 'dealerPairSelectionModal', 'zeroPointsModal', 'rematchDealerModal', 'voiceExperimentalOnboardingModal', 'deleteGameDataModal'];
+    'probabilityModal', 'dealerOrderModal', 'dealerPairSelectionModal', 'zeroPointsModal', 'rematchDealerModal', 'voiceExperimentalOnboardingModal', 'deleteGameDataModal',
+    'accountGamesModal'];
   function startedApp({ onboarded = true } = {}) {
     const app = createRuntime(bundled);
     if (onboarded) app.localStorage.setItem('localOnly:onboardingCompleted', 'true');

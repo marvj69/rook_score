@@ -1,4 +1,5 @@
 const { assertBrowserOrigin, createRateLimiter, setCorsHeaders } = require("../lib/api-guards.js");
+const { createSharedLimiter } = require("../lib/shared-limits.js");
 
 const ALLOWED_ORIGIN_ENV_NAMES = [
   "PAPER_GAME_PHOTO_ALLOWED_ORIGINS",
@@ -11,6 +12,14 @@ const rateLimiter = createRateLimiter({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: RATE_LIMIT_MAX_REQUESTS,
   message: "Too many photo scans. Please wait a few minutes and try again.",
+});
+// The same allowance counted across every instance, and what one day may cost.
+const usage = createSharedLimiter({
+  name: "photo",
+  limits: { windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_MAX_REQUESTS, dailyMaxEach: 60, dailyMax: 200 },
+  dailyMaxEnv: "PAPER_GAME_PHOTO_DAILY_LIMIT",
+  message: "Too many photo scans. Please wait a while, or enter the scores manually.",
+  dailyMessage: "Photo scans have reached their limit for today. Enter the scores manually, or try again tomorrow.",
 });
 
 // The models must read images and be served by providers that keep no prompts
@@ -467,6 +476,7 @@ module.exports = async function handler(request, response) {
     rateLimiter.enforce(request, response);
     const bodyBuffer = await readRequestBody(request);
     const photo = parseRequestPhoto(bodyBuffer, request.headers?.["content-type"]);
+    await usage.spend(request, response);
     const result = await requestOpenRouterScan(photo);
     return response.status(200).json(result);
   } catch (error) {
@@ -488,4 +498,7 @@ module.exports = async function handler(request, response) {
   }
 };
 
-module.exports.resetRateLimitsForTests = () => rateLimiter.reset();
+module.exports.resetRateLimitsForTests = () => {
+  rateLimiter.reset();
+  usage.reset();
+};

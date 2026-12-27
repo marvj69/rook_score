@@ -31,6 +31,11 @@ let doc = null;
 let setDoc = null;
 let runTransaction = null;
 let getDoc = null;
+let collection = null;
+let getDocs = null;
+let limitTo = null;
+let query = null;
+let writeBatch = null;
 const reportedSyncFailures = new Set();
 const firebaseMergePromises = new Map();
 let lastMergedAuthUid = null;
@@ -683,6 +688,11 @@ async function loadFirebaseLibraries() {
     setDoc = firestoreModule.setDoc;
     runTransaction = firestoreModule.runTransaction;
     getDoc = firestoreModule.getDoc;
+    collection = firestoreModule.collection;
+    getDocs = firestoreModule.getDocs;
+    limitTo = firestoreModule.limit;
+    query = firestoreModule.query;
+    writeBatch = firestoreModule.writeBatch;
 
     window.firestoreDoc = doc;
     window.firestoreSetDoc = setDoc;
@@ -693,6 +703,357 @@ async function loadFirebaseLibraries() {
   });
 
   return firebaseLibraryPromise;
+}
+
+// --- Whose games are on this device ---
+// Signing out leaves the games here unless the player removes them, so the next
+// person to sign in would otherwise get them merged into their own account, for
+// good. The device therefore remembers which account its games belong to, and
+// they are sent to no other account (the anonymous one that follows a sign-out
+// included) until someone says so. Games kept separate are set aside here, and
+// come back when the account they belong to signs in on this device again.
+const GAME_DATA_OWNER_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}gameDataOwner`;
+const SET_ASIDE_GAMES_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}setAsideGames`;
+const DELETED_GAME_DATA_RECOVERY_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}deletedGameDataRecovery`;
+const PLAYED_ROOK_FREEZER_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}playedRookFreezer`;
+const VOICE_IMPROVEMENT_OPT_IN_KEY = "voiceImprovementOptIn";
+const ACCOUNT_CLOUD_KEYS = [...GAME_DATA_KEYS, REMOVED_GAMES_KEY];
+// Never in the cloud: the recovery copy of a delete and the Play Rook freezer.
+const ACCOUNT_DEVICE_KEYS = [DELETED_GAME_DATA_RECOVERY_KEY, PLAYED_ROOK_FREEZER_KEY];
+const ACCOUNT_GAME_KEYS = [...ACCOUNT_CLOUD_KEYS, ...ACCOUNT_DEVICE_KEYS];
+const SAVE_BEFORE_SIGN_OUT_TIMEOUT_MS = 20000;
+
+function readStoredValue(key) {
+  return deserializeLocalStorageValue(key, localStorage.getItem(key));
+}
+
+// The account's uid, "" when the games here belong to no account, or null on a
+// device that has not recorded an owner yet (app versions before this one).
+function readGameDataOwner() {
+  const owner = readStoredValue(GAME_DATA_OWNER_KEY);
+  return owner && typeof owner === "object" && typeof owner.uid === "string" ? owner.uid : null;
+}
+
+function writeGameDataOwner(uid) {
+  if (readGameDataOwner() === uid) return;
+  try {
+    localStorage.setItem(GAME_DATA_OWNER_KEY, JSON.stringify({ uid }));
+  } catch (error) {
+    console.warn("Could not record which account this device's games belong to.", error);
+  }
+}
+
+function hasListedItems(key) {
+  const value = readStoredValue(key);
+  return Array.isArray(value) && value.length > 0;
+}
+
+function deviceHoldsGames() {
+  if (["savedGames", "freezerGames", PLAYED_ROOK_FREEZER_KEY].some(hasListedItems)) return true;
+  if (localStorage.getItem(DELETED_GAME_DATA_RECOVERY_KEY) !== null) return true;
+  const teams = readStoredValue("teams");
+  if (teams && typeof teams === "object" && Object.keys(teams).some(key => key !== "__storageVersion")) return true;
+  // An untouched scoreboard is stored too, once a setting has been changed on it.
+  const activeGame = readStoredValue("activeGameState");
+  if (!activeGame || typeof activeGame !== "object") return false;
+  return typeof window.hasActiveGame === "function" ? window.hasActiveGame(activeGame) : true;
+}
+
+// The accounts the games here may belong to, other than this one.
+function getOtherGameDataOwners(userId) {
+  const owner = readGameDataOwner();
+  if (owner !== null) return owner && owner !== userId ? [owner] : [];
+  // No owner recorded yet: a second account in the sync markers means someone
+  // else has signed in here before.
+  const known = Object.keys(readGameDataResetMarkers()?.agreed || {});
+  return known.length > 1 && !known.includes(userId) ? known : [];
+}
+
+function readSetAsideGames() {
+  const records = readStoredValue(SET_ASIDE_GAMES_KEY);
+  return (Array.isArray(records) ? records : []).filter(record => record && typeof record === "object"
+    && Array.isArray(record.uids) && record.values && typeof record.values === "object");
+}
+
+// Applies every change or, when the device is full, none of them.
+function writeStorageTogether(changes) {
+  const before = new Map([...changes.keys()].map(key => [key, localStorage.getItem(key)]));
+  const apply = entries => entries.forEach((raw, key) => {
+    if (raw === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, raw);
+  });
+  try {
+    apply(changes);
+    return true;
+  } catch (error) {
+    console.warn("This device is too full to move the games on it.", error);
+    // Make room first, then put everything back.
+    [...changes.keys()].forEach(key => localStorage.removeItem(key));
+    apply(before);
+    return false;
+  }
+}
+
+function setGamesAside(ownerIds) {
+  const values = {};
+  ACCOUNT_GAME_KEYS.forEach(key => {
+    const value = readStoredValue(key);
+    if (value !== undefined && value !== null) values[key] = value;
+  });
+  const records = [...readSetAsideGames(), { uids: ownerIds, at: new Date().toISOString(), values }];
+  const changes = new Map(ACCOUNT_GAME_KEYS.map(key => [key, null]));
+  // Last, once the originals have made room for it.
+  changes.set(SET_ASIDE_GAMES_KEY, JSON.stringify(records));
+  return writeStorageTogether(changes);
+}
+
+// Joins one set-aside value with what is on the device. undefined: only one can
+// be kept here, so the set-aside one waits for its turn.
+function joinSetAsideValue(key, here, aside) {
+  if (here === undefined || here === null) return aside;
+  if (key === "savedGames") return joinGameLists(aside, Array.isArray(here) ? here : []);
+  if (key === "freezerGames") return joinGameLists(Array.isArray(here) ? here : [], aside);
+  if (key === REMOVED_GAMES_KEY) return mergeRemovedGames(here, aside);
+  if (key === PLAYED_ROOK_FREEZER_KEY) return [...(Array.isArray(here) ? here : []), ...aside];
+  if (key === "teams" || key === "probabilityPersonalizationV1") return { ...aside, ...here };
+  if (key === "activeGameState" && typeof window.hasActiveGame === "function" && !window.hasActiveGame(here)) return aside;
+  return undefined;
+}
+
+// True when games that were set aside for this account came back.
+function restoreSetAsideGames(userId) {
+  const records = readSetAsideGames();
+  if (!records.some(record => record.uids.includes(userId))) return false;
+  const restored = new Map();
+  const remaining = records.map(record => {
+    if (!record.uids.includes(userId)) return record;
+    const waiting = {};
+    Object.entries(record.values).forEach(([key, aside]) => {
+      if (!ACCOUNT_GAME_KEYS.includes(key) || !aside || typeof aside !== "object") return;
+      const listKey = key === REMOVED_GAMES_KEY || key === PLAYED_ROOK_FREEZER_KEY || REMOVABLE_GAME_LISTS.includes(key);
+      if (listKey && !Array.isArray(aside)) return;
+      const joined = joinSetAsideValue(key, restored.has(key) ? restored.get(key) : readStoredValue(key), aside);
+      if (joined === undefined) waiting[key] = aside;
+      else restored.set(key, joined);
+    });
+    return Object.keys(waiting).length ? { ...record, values: waiting } : null;
+  }).filter(Boolean);
+  if (!restored.size && remaining.length === records.length) return false;
+  const changes = new Map([[SET_ASIDE_GAMES_KEY, remaining.length ? JSON.stringify(remaining) : null]]);
+  restored.forEach((value, key) => changes.set(key, serializeForLocalStorage(value)));
+  return writeStorageTogether(changes) && restored.size > 0;
+}
+
+// Removes an account's games from this device after a sign-out. `verified` is
+// what the cloud is known to hold: a list that changed since stays, still
+// marked as that account's, so it is neither lost nor given to someone else.
+function removeAccountGames(verified) {
+  let allRemoved = true;
+  ACCOUNT_CLOUD_KEYS.forEach(key => {
+    if (key === "activeGameState" || localStorage.getItem(key) === verified.get(key)) localStorage.removeItem(key);
+    else allRemoved = false;
+  });
+  ACCOUNT_DEVICE_KEYS.forEach(key => localStorage.removeItem(key));
+  if (allRemoved) writeGameDataOwner("");
+}
+
+// Agreeing to share voice feedback is one person's choice; the next account
+// signed in here brings its own answer.
+function forgetVoiceSharingChoice() {
+  localStorage.removeItem(VOICE_IMPROVEMENT_OPT_IN_KEY);
+}
+
+function refreshAppFromStorage() {
+  if (typeof window.refreshGameDataCaches === "function") window.refreshGameDataCaches();
+  if (typeof performTeamPlayerMigration === 'function') performTeamPlayerMigration({ force: true });
+  if (window.initializeTheme) window.initializeTheme();
+  if (window.initializeCustomThemeColors) window.initializeCustomThemeColors();
+  if (window.loadCurrentGameState) window.loadCurrentGameState();
+  if (window.loadSettings) window.loadSettings();
+  if (window.updateProModeUI) window.updateProModeUI(window.getLocalStorage?.('proModeEnabled', false));
+  if (window.renderApp) window.renderApp();
+}
+
+// The scoreboard may still show a game that has just left this device.
+function showAppAfterAccountChange() {
+  refreshAppFromStorage();
+  const activeGame = readStoredValue("activeGameState");
+  if (!window.hasActiveGame?.(activeGame)) window.openHomeScreen?.();
+}
+
+// --- The one dialog both questions use ---
+// Resolves with "primary", "secondary", "cancel", or "settled" (answered in
+// another tab). It stays open until close(), so a failed step can be shown.
+let accountGamesDialog = null;
+
+function openAccountGamesDialog({ title, message, note, primary, secondary, cancel }) {
+  const modal = document.getElementById("accountGamesModal");
+  if (!modal || typeof window.openModal !== "function" || accountGamesDialog) return null;
+  const part = name => document.getElementById(`accountGames${name}`);
+  const setText = (element, text = "") => {
+    element.textContent = text;
+    element.classList.toggle("hidden", !text);
+  };
+  const buttons = { primary: part("Primary"), secondary: part("Secondary"), cancel: part("Cancel") };
+  let answer = null;
+  let busy = false;
+  const settle = choice => {
+    if (busy && choice !== "settled") return;
+    const resolve = answer;
+    answer = null;
+    resolve?.(choice);
+  };
+  const setBusy = isBusy => {
+    busy = isBusy;
+    Object.values(buttons).forEach(button => { button.disabled = isBusy; });
+  };
+  part("Title").textContent = title;
+  part("Message").textContent = message;
+  setText(part("Note"), note);
+  setText(part("Status"));
+  setText(part("Error"));
+  Object.entries({ primary, secondary, cancel }).forEach(([choice, label]) => {
+    buttons[choice].textContent = label;
+    buttons[choice].onclick = event => {
+      event?.stopPropagation?.();
+      settle(choice);
+    };
+  });
+  setBusy(false);
+  accountGamesDialog = {
+    answer: () => new Promise(resolve => { answer = resolve; }),
+    settle,
+    working(text) {
+      setText(part("Error"));
+      setText(part("Status"), text);
+      setBusy(true);
+    },
+    failed(text) {
+      setText(part("Status"));
+      setText(part("Error"), text);
+      setBusy(false);
+    },
+    close() {
+      accountGamesDialog = null;
+      setBusy(false);
+      window.closeModal("accountGamesModal");
+    },
+  };
+  window.openModal("accountGamesModal");
+  return accountGamesDialog;
+}
+
+// Escape, or a tap beside the dialog.
+window.cancelAccountGamesDialog = () => accountGamesDialog?.settle("cancel");
+
+// Another account has signed in on a device that still holds someone's games.
+async function askAboutOtherAccountGames(ownerIds, userId) {
+  const ownerIsKnown = readGameDataOwner() !== null;
+  const dialog = openAccountGamesDialog(ownerIsKnown
+    ? {
+        title: "Games from another account",
+        message: "The games on this device belong to a different account. Keep them separate, or add them to yours?",
+        note: "Kept separate, they stay on this device and come back when that account signs in here.",
+        primary: "Keep Separate",
+        secondary: "Add to My Account",
+        cancel: "Cancel Sign-In",
+      }
+    : {
+        title: "Are these games yours?",
+        message: "Another account has been used on this device, so the games on it may not be yours.",
+        note: "If they aren’t, they stay on this device and come back when the account they belong to signs in here.",
+        primary: "Yes, Add Them",
+        secondary: "No, Keep Separate",
+        cancel: "Cancel Sign-In",
+      });
+  if (!dialog) return false;
+  try {
+    for (;;) {
+      const choice = await dialog.answer();
+      if (auth?.currentUser?.uid !== userId) return false;
+      if (choice === "cancel") {
+        await signOut(auth);
+        return false;
+      }
+      // Another tab may have been asked the same thing and answered first.
+      if (readGameDataOwner() === userId) return true;
+      if (choice === "settled") return false;
+      const keepSeparate = choice === (ownerIsKnown ? "primary" : "secondary");
+      if (!keepSeparate || setGamesAside(ownerIds)) return true;
+      dialog.failed("This device is too full to set those games aside. Sign in to the other account and choose Remove Games when you sign out, then try again.");
+    }
+  } catch (error) {
+    console.error("The games on this device could not be sorted out.", error);
+    return false;
+  } finally {
+    dialog.close();
+  }
+}
+
+// Decides whether this account may be sent the games on this device. False:
+// not now, so nothing is uploaded and nothing here changes.
+const gameDataOwnerChecks = new Map();
+function settleGameDataOwner(user) {
+  const userId = user.uid;
+  if (!gameDataOwnerChecks.has(userId)) {
+    const check = checkGameDataOwner(user).finally(() => gameDataOwnerChecks.delete(userId));
+    gameDataOwnerChecks.set(userId, check);
+  }
+  return gameDataOwnerChecks.get(userId);
+}
+
+async function checkGameDataOwner(user) {
+  const userId = user.uid;
+  const otherOwners = getOtherGameDataOwners(userId);
+  if (user.isAnonymous) {
+    // Signed out: an account's games wait here for that account.
+    if (!readGameDataOwner()) return true;
+    if (deviceHoldsGames()) return false;
+    writeGameDataOwner("");
+    forgetVoiceSharingChoice();
+    return true;
+  }
+  let changed = false;
+  if (otherOwners.length) {
+    if (deviceHoldsGames()) {
+      if (!await askAboutOtherAccountGames(otherOwners, userId)) return false;
+      changed = true;
+    }
+    if (readGameDataOwner() !== userId) forgetVoiceSharingChoice();
+  }
+  if (auth?.currentUser?.uid !== userId) return false;
+  writeGameDataOwner(userId);
+  if (restoreSetAsideGames(userId)) changed = true;
+  if (changed) showAppAfterAccountChange();
+  return true;
+}
+
+// Resolves with what the account's cloud copy is now known to hold, or null.
+async function saveGamesToAccount(user) {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  let timeoutId = null;
+  const timedOut = new Promise(resolve => {
+    timeoutId = setTimeout(() => resolve(null), SAVE_BEFORE_SIGN_OUT_TIMEOUT_MS);
+  });
+  const save = async () => {
+    // A merge that is already running may have read the games before the last change.
+    await firebaseMergePromises.get(user.uid);
+    if (lastMergedAuthUid === user.uid) lastMergedAuthUid = null;
+    if (!await mergeUserDataForCurrentUser(user)) return null;
+    return new Map(ACCOUNT_CLOUD_KEYS.map(key => [key, localStorage.getItem(key)]));
+  };
+  try {
+    return await Promise.race([save(), timedOut]);
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function describeGamesOnlyOnThisDevice() {
+  const items = [];
+  if (localStorage.getItem(DELETED_GAME_DATA_RECOVERY_KEY) !== null) items.push("recently deleted games");
+  if (hasListedItems(PLAYED_ROOK_FREEZER_KEY)) items.push("frozen Play Rook games");
+  return items.length ? `Removing also erases your ${items.join(" and ")}, which are only on this device.` : "";
 }
 
 async function prepareStartupMerge(cloudSnapshot, userId) {
@@ -920,13 +1281,7 @@ window.mergeLocalStorageWithFirestore = async function(user) {
   }
 
   // Re-initialize state from potentially merged localStorage
-  if (typeof performTeamPlayerMigration === 'function') performTeamPlayerMigration({ force: true });
-  if (window.initializeTheme) window.initializeTheme();
-  if (window.initializeCustomThemeColors) window.initializeCustomThemeColors();
-  if (window.loadCurrentGameState) window.loadCurrentGameState();
-  if (window.loadSettings) window.loadSettings();
-  if (window.updateProModeUI) window.updateProModeUI(window.getLocalStorage?.('proModeEnabled', false));
-  if (window.renderApp) window.renderApp();
+  refreshAppFromStorage();
   return true;
 }
 
@@ -938,6 +1293,7 @@ async function mergeUserDataForCurrentUser(user) {
 
   const mergePromise = (async () => {
     try {
+      if (!await settleGameDataOwner(user) || auth?.currentUser?.uid !== userId) return false;
       for (let attempt = 1; ; attempt += 1) {
         const packedThisAttempt = canPackSavedGames();
         try {
@@ -996,16 +1352,55 @@ window.signInWithGoogle = async function() {
   }
 };
 
+// Resolves with false when the player changed their mind or it did not work.
 window.signOutUser = async function() {
-  if (!auth) return;
-
+  // One question at a time: a second tap must not sign out behind the open dialog.
+  if (!auth || accountGamesDialog) return false;
+  const user = auth.currentUser;
+  const signedIn = Boolean(user && !user.isAnonymous);
+  const dialog = signedIn && deviceHoldsGames()
+    ? openAccountGamesDialog({
+        title: "Sign out?",
+        message: "Remove your games from this device if other people use it. They stay in your account and come back when you sign in.",
+        note: describeGamesOnlyOnThisDevice(),
+        primary: "Remove Games & Sign Out",
+        secondary: "Keep Games & Sign Out",
+        cancel: "Cancel",
+      })
+    : null;
+  let verified = null;
   try {
-    await signOut(auth);
-    window.firebaseReady = false;
-    // The onAuthStateChanged listener will trigger anonymous sign-in
-  } catch (error) {
-    console.error("Sign-out failed:", error);
+    for (;;) {
+      const choice = dialog ? await dialog.answer() : "secondary";
+      if (choice === "cancel" || choice === "settled") return false;
+      if (choice === "primary") {
+        dialog.working("Making sure your games are saved to your account…");
+        verified = await saveGamesToAccount(user);
+        if (!verified) {
+          dialog.failed("Your games could not be saved to your account just now, so nothing was removed. Check your connection and try again, or keep the games on this device.");
+          continue;
+        }
+      }
+      try {
+        await signOut(auth);
+        window.firebaseReady = false;
+        // The onAuthStateChanged listener will trigger anonymous sign-in
+        break;
+      } catch (error) {
+        console.error("Sign-out failed:", error);
+        if (!dialog) return false;
+        dialog.failed("Couldn’t sign out. Try again.");
+      }
+    }
+  } finally {
+    dialog?.close();
   }
+  if (verified) {
+    removeAccountGames(verified);
+    forgetVoiceSharingChoice();
+    showAppAfterAccountChange();
+  }
+  return true;
 };
 
 async function ensureUserSession() {
@@ -1041,6 +1436,11 @@ async function flushPendingSync(batch) {
 
   const user = auth.currentUser;
   if (!owner || user?.uid !== owner) return false;
+
+  // Games that belong to another account are not sent to this one. A delete only
+  // clears this account's own copy, so it may always go.
+  if (!values.has(GAME_DATA_RESET_FIELD)
+      && (!await settleGameDataOwner(user) || auth?.currentUser?.uid !== owner)) return false;
 
   // Each write replaces a whole value. Until this session has merged with the
   // cloud copy, the local game lists may be missing games another device saved,
@@ -1431,6 +1831,36 @@ window.logVoiceImprovementSample = async function(sample) {
   }
 };
 
+// Deletes every sample shared from the account in use now, and resolves with how
+// many there were, or null when it could not finish. Samples shared from another
+// account, or signed out before signing in, belong to that account.
+const VOICE_SAMPLE_DELETE_BATCH = 200;
+window.deleteVoiceImprovementSamples = async function() {
+  if ((!auth || !db) && typeof window.startFirebaseInitialization === "function") {
+    await window.startFirebaseInitialization({ retry: Boolean(window.firebaseInitError) });
+  }
+  if (!auth || !db) return null;
+  const user = await ensureUserSession();
+  if (!user) return null;
+
+  try {
+    let deleted = 0;
+    for (;;) {
+      const page = await getDocs(query(collection(db, "voiceImprovement", user.uid, "samples"), limitTo(VOICE_SAMPLE_DELETE_BATCH)));
+      // Offline, the answer is only what this page remembers, and a delete would wait for the network.
+      if (page.metadata?.fromCache) return null;
+      if (page.empty) return deleted;
+      const batch = writeBatch(db);
+      page.docs.forEach(sample => batch.delete(sample.ref));
+      await batch.commit();
+      deleted += page.docs.length;
+    }
+  } catch (error) {
+    console.warn("Shared voice feedback could not be deleted.", { code: error?.code || "VOICE_IMPROVEMENT_DELETE_FAILED" });
+    return null;
+  }
+};
+
 function watchAuthState() {
   let authTimeoutId = setTimeout(() => {
     console.log("Firebase auth timed out - likely offline or blocked.");
@@ -1443,6 +1873,8 @@ function watchAuthState() {
 
   onAuthStateChanged(auth, (user) => {
     clearTimeout(authTimeoutId);
+    // A question asked about the account that was signed in no longer applies.
+    accountGamesDialog?.settle("settled");
     if (user) {
       window.firebaseReady = true;
       updateAuthUI(user);
@@ -1531,6 +1963,14 @@ if (typeof window.addEventListener === "function") {
       // The merge at startup failed (no connection); uploads wait for it.
       mergeUserDataForCurrentUser(auth.currentUser);
     }
+  });
+  // The games on this device changed hands in another tab. This one still holds
+  // the old ones in memory and would write them back.
+  window.addEventListener("storage", event => {
+    if (event.key !== GAME_DATA_OWNER_KEY) return;
+    accountGamesDialog?.settle("settled");
+    const previousOwner = deserializeLocalStorageValue(event.key, event.oldValue)?.uid;
+    if (previousOwner && previousOwner !== readGameDataOwner()) showAppAfterAccountChange();
   });
 }
 scheduleFirebaseInitialization();

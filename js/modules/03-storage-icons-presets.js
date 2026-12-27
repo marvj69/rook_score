@@ -240,6 +240,11 @@ const GAME_DATA_KEYS = [
 const GAME_DATA_RESET_DEVICE_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}gameDataResetAt`;
 const GAME_DATA_RESET_MARKERS_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}gameDataResetMarkers`;
 const DELETED_GAME_DATA_RECOVERY_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}deletedGameDataRecovery`;
+// Which account the games here belong to, and another account's games set aside
+// for it (js/firebase-init.js owns both). In a backup they would hand one
+// person's games to another.
+const GAME_DATA_OWNER_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}gameDataOwner`;
+const SET_ASIDE_GAMES_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}setAsideGames`;
 // The same holds for what play.html keeps about tables of friends: this
 // browser's secret key for the tables it sits at, the list of those tables, and
 // a table being played on this device alone. A backup is a file people pass
@@ -248,6 +253,8 @@ const DEVICE_BOOKKEEPING_STORAGE_KEYS = new Set([
   GAME_DATA_RESET_DEVICE_KEY,
   GAME_DATA_RESET_MARKERS_KEY,
   DELETED_GAME_DATA_RECOVERY_KEY,
+  GAME_DATA_OWNER_KEY,
+  SET_ASIDE_GAMES_KEY,
   "localOnly:friendsDevice",
   "localOnly:friendsRooms",
   "localOnly:friendsTable",
