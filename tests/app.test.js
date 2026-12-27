@@ -5273,6 +5273,7 @@ function loadFirebaseInitForTests({ storageValues, cloudData = {}, windowExtras 
         "getDoc = globalThis.__getDoc;",
         "setDoc = globalThis.__setDoc;",
         "runTransaction = globalThis.__runTransaction;",
+        "if (globalThis.__samples) ({ collection, query, limit: limitTo, getDocs, writeBatch } = globalThis.__samples);",
         "const reportedSyncFailures = new Set();",
       ].join("\n"),
     )
@@ -5627,14 +5628,16 @@ test('settings exposes export and import game data controls in that order', () =
   assert.match(htmlSource, /id="gameDataTransferStatus"[^>]*role="status"[^>]*aria-live="polite"/);
 });
 
-test('voice improvement Firestore rules are create-only and reject unexpected payload fields', () => {
+test('voice improvement Firestore rules reject unexpected fields and edits, and let the owner delete', () => {
   const rulesSource = readFileSync(path.join(repoRoot, 'firestore.rules'), 'utf8');
   const firebaseSource = readFileSync(path.join(repoRoot, 'js/firebase-init.js'), 'utf8');
   const htmlSource = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
 
   assert.match(rulesSource, /match \/voiceImprovement\/\{userId\}\/samples\/\{sampleId\}/);
   assert.match(rulesSource, /allow create: if request\.auth != null[\s\S]*request\.auth\.uid == userId[\s\S]*isValidVoiceImprovementSample\(\)/);
-  assert.match(rulesSource, /allow read, update, delete: if false/);
+  const sampleRules = rulesSource.match(/match \/voiceImprovement\/[\s\S]*?\n    \}/)[0];
+  assert.match(sampleRules, /allow read, delete: if isSignedInOwner\(userId\);/);
+  assert.match(sampleRules, /allow update: if false;/);
   assert.match(rulesSource, /data\.keys\(\)\.hasOnly\(/);
   assert.match(rulesSource, /data\.schemaVersion == 2/);
   assert.match(rulesSource, /data\.context\.keys\(\)\.hasOnly\(/);
@@ -5648,6 +5651,112 @@ test('voice improvement Firestore rules are create-only and reject unexpected pa
   assert.match(htmlSource, /Optional and off by default/);
   assert.match(htmlSource, /known player and team names are replaced/);
   assert.match(htmlSource, /Avoid saying other private details/);
+});
+
+test('deleting shared voice feedback removes every sample of this account, or says it could not', async () => {
+  const setup = ({ count = 0, fromCache = false, failOn = null } = {}) => {
+    const samples = Array.from({ length: count }, (_, index) => ({ ref: `sample-${index}` }));
+    const asked = [];
+    let reads = 0;
+    const { windowForFirebase } = loadFirebaseInitForTests({
+      storageValues: new Map(),
+      contextExtras: {
+        __samples: {
+          collection: (_db, ...parts) => { asked.push(parts.join('/')); return parts; },
+          query: (_collection, size) => size,
+          limit: size => size,
+          getDocs: async size => {
+            reads += 1;
+            if (reads === failOn) throw Object.assign(new Error('denied'), { code: 'permission-denied' });
+            const docs = samples.slice(0, size);
+            return { docs, empty: !docs.length, metadata: { fromCache } };
+          },
+          writeBatch: () => {
+            const refs = new Set();
+            return {
+              delete: ref => refs.add(ref),
+              commit: async () => {
+                assert.ok(refs.size <= 500, 'Firestore takes at most 500 writes in a batch');
+                samples.splice(0, samples.length, ...samples.filter(sample => !refs.has(sample.ref)));
+              },
+            };
+          },
+        },
+      },
+    });
+    return { remove: () => windowForFirebase.deleteVoiceImprovementSamples(), samples, asked };
+  };
+
+  const many = setup({ count: 450 });
+  assert.equal(await many.remove(), 450);
+  assert.equal(many.samples.length, 0);
+  assert.deepEqual([...new Set(many.asked)], ['voiceImprovement/test-user/samples']);
+  assert.equal(await setup().remove(), 0);
+
+  const offline = setup({ count: 3, fromCache: true });
+  assert.equal(await offline.remove(), null, 'what this page remembers is not an answer');
+  assert.equal(offline.samples.length, 3);
+  assert.equal(await setup({ count: 3, failOn: 1 }).remove(), null);
+  assert.equal(await setup({ count: 450, failOn: 2 }).remove(), null, 'half done is not done');
+});
+
+test('the shared feedback delete asks first and reports what happened', async () => {
+  const originalDelete = window.deleteVoiceImprovementSamples;
+  const originalNotice = globalThis.showNoticeModal;
+  const notices = [];
+  let calls = 0;
+  let answer = async () => 2;
+  window.deleteVoiceImprovementSamples = () => { calls += 1; return answer(); };
+  globalThis.showNoticeModal = (_message, options) => notices.push(options.title);
+  try {
+    confirmDeleteVoiceFeedback();
+    getPendingConfirmationForTests().cancel();
+    assert.equal(calls, 0, 'cancelling deletes nothing');
+    for (const next of [async () => 2, async () => 0, async () => null, async () => { throw new Error('offline'); }]) {
+      answer = next;
+      confirmDeleteVoiceFeedback();
+      await getPendingConfirmationForTests().confirm();
+    }
+    window.deleteVoiceImprovementSamples = undefined; // the sync file never loaded
+    confirmDeleteVoiceFeedback();
+    await getPendingConfirmationForTests().confirm();
+    assert.equal(calls, 4);
+    assert.deepEqual(notices, ['Feedback deleted', 'Nothing to delete', 'Not deleted', 'Not deleted', 'Not deleted']);
+  } finally {
+    window.deleteVoiceImprovementSamples = originalDelete;
+    globalThis.showNoticeModal = originalNotice;
+  }
+});
+
+test('the voice prompt and Settings both say where a recording goes', () => {
+  const htmlSource = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+  const prompt = htmlSource.match(/id="voiceExperimentalOnboardingDescription"[^>]*>([\s\S]*?)<\/p>/)[1];
+  const settingsNote = htmlSource.match(/id="voicePrivacyNote"[^>]*>([\s\S]*?)<\/p>/)[1];
+  assert.match(prompt, /OpenRouter/);
+  for (const text of [prompt, settingsNote]) {
+    assert.match(text, /recording/);
+    assert.match(text, /outside AI service/);
+    assert.match(text, /[Pp]layer and team names/);
+    assert.match(text, /saved games/);
+    assert.match(text, /not to store/);
+  }
+  // The promise about storing rests on this setting.
+  for (const file of ['api/voice-score-command.js', 'api/paper-game-photo.js']) {
+    assert.match(readFileSync(path.join(repoRoot, file), 'utf8'), /zdr: true/);
+  }
+});
+
+test('a voice sign-out reports what the person chose in the dialog', async () => {
+  const original = { signOutUser: window.signOutUser, firebaseAuth: window.firebaseAuth };
+  try {
+    window.firebaseAuth = { currentUser: { uid: 'alice', isAnonymous: false } };
+    window.signOutUser = async () => true;
+    assert.equal(await applyVoiceScoreAuthAction({ authAction: 'signOut' }), 'Signed out.');
+    window.signOutUser = async () => false;
+    assert.equal(await applyVoiceScoreAuthAction({ authAction: 'signOut' }), 'Still signed in.');
+  } finally {
+    Object.assign(window, original);
+  }
 });
 
 test('liquid glass cards do not globally replay entrance animations', () => {

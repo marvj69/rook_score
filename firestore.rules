@@ -88,6 +88,9 @@ service cloud.firestore {
           && request.resource.data.gameDataResetAt >= resource.data.gameDataResetAt);
     }
 
+    // friendRooms and apiUsage are written by the server alone. They are not
+    // listed here, so the app is refused both.
+
     match /rookData/{userId} {
       allow read, delete: if isSignedInOwner(userId);
       allow create, update: if isSignedInOwner(userId) && keepsLatestGameDataReset();
@@ -97,7 +100,9 @@ service cloud.firestore {
       allow create: if request.auth != null
         && request.auth.uid == userId
         && isValidVoiceImprovementSample();
-      allow read, update, delete: if false;
+      // Whoever shared a sample may delete it, which means finding it first.
+      allow read, delete: if isSignedInOwner(userId);
+      allow update: if false;
     }
   }
 }

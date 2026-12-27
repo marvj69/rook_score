@@ -12,13 +12,16 @@ const {
   setCorsHeaders,
 } = require("../lib/api-guards.js");
 const Rooms = require("../lib/friend-rooms.js");
+const { NOT_CONFIGURED, serverFirestore } = require("../lib/server-firestore.js");
+const { createSharedLimiter } = require("../lib/shared-limits.js");
 
 // Unioned with the app's own origins by api-guards, so production works with this unset.
 const ALLOWED_ORIGIN_ENV_NAMES = ["FRIEND_ROOM_ALLOWED_ORIGINS"];
 // The largest honest request (creating a table with four names) is a few hundred bytes.
 const MAX_BODY_BYTES = 8 * 1024;
 const BODY_READ_TIMEOUT_MS = 10000;
-/* All of these count per network address and per server instance. A whole
+/* All of these count per network address and per server instance (setting tables
+   up is also counted across instances, see tableUsage below). A whole
    table is often behind one address (four phones on one Wi-Fi, or one mobile
    carrier's gateway), and each phone asks again after every change: five
    requests a move. Measured with four phones on one address: about 630 a
@@ -160,49 +163,15 @@ function notConfigured(reason) {
   return createHttpError(503, Rooms.MESSAGES.NOT_CONFIGURED, "NOT_CONFIGURED");
 }
 
-function parseCredentials(value) {
-  let text = String(value).trim();
-  // A key pasted as base64 is as good as one pasted as JSON.
-  if (text && text[0] !== "{") text = Buffer.from(text, "base64").toString("utf8").trim();
-  let parsed;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw notConfigured("FRIEND_ROOM_CREDENTIALS is not valid JSON (expected a service-account key file, as JSON or base64)");
-  }
-  if (!isRecord(parsed) || typeof parsed.client_email !== "string" || typeof parsed.private_key !== "string") {
-    throw notConfigured("FRIEND_ROOM_CREDENTIALS has no client_email and private_key (expected a service-account key file)");
-  }
-  // Some dashboards store the key's line breaks as the two characters \ and n.
-  return { ...parsed, private_key: parsed.private_key.replace(/\\n/g, "\n") };
-}
-
 let configured = null;
-/* Firestore, from the environment. Without credentials the Google library
-   does not give up: it goes looking for some for minutes while the request
-   hangs. So the absence is checked here and answered at once. */
 function configuredStore() {
-  const env = process.env;
-  const raw = env.FRIEND_ROOM_CREDENTIALS || "";
-  const keyFile = env.GOOGLE_APPLICATION_CREDENTIALS || "";
-  const emulator = env.FIRESTORE_EMULATOR_HOST || "";
-  const project = env.FIREBASE_PROJECT_ID || env.GOOGLE_CLOUD_PROJECT || env.GCLOUD_PROJECT || "";
-  if (!raw && !keyFile && !emulator) {
-    throw notConfigured("set FRIEND_ROOM_CREDENTIALS (a service-account key) or GOOGLE_APPLICATION_CREDENTIALS, or FIRESTORE_EMULATOR_HOST for local work");
+  let db;
+  try {
+    db = serverFirestore();
+  } catch (error) {
+    throw error?.code === NOT_CONFIGURED ? notConfigured(error.message) : error;
   }
-  const signature = JSON.stringify([raw, keyFile, emulator, project]);
-  if (configured && configured.signature === signature) return configured.store;
-
-  const settings = {};
-  if (raw) settings.credentials = parseCredentials(raw);
-  const projectId = project || (settings.credentials && settings.credentials.project_id) || "";
-  if (projectId) settings.projectId = projectId;
-  // A key file names its own project; nothing else does.
-  else if (!keyFile) throw notConfigured("no project id: set FIREBASE_PROJECT_ID");
-
-  // Loaded only now, so a server without credentials never pays for the library.
-  const { Firestore } = require("@google-cloud/firestore");
-  configured = { signature, store: Rooms.firestoreStore(new Firestore(settings)) };
+  if (!configured || configured.db !== db) configured = { db, store: Rooms.firestoreStore(db) };
   return configured.store;
 }
 
@@ -226,7 +195,7 @@ function sendEmpty(response, status) {
 
 /* `store` (or `getStore`, asked on every request) says where rooms are kept.
    The rest is passed on to the referee: now, rng, aiRng and friends. `limits`
-   overrides the rate limits. */
+   overrides the rate limits. `tableUsage` counts new tables across instances. */
 function createHandler(options = {}) {
   const limits = { ...DEFAULT_LIMITS, ...(options.limits || {}) };
   const general = createRateLimiter({ ...limits.general, message: TOO_MANY });
@@ -279,7 +248,10 @@ function createHandler(options = {}) {
       general.enforce(request, response);
       const body = await readBody(request);
       misses.check(request, response);
-      if (body.op === "create") creates.enforce(request, response);
+      if (body.op === "create") {
+        creates.enforce(request, response);
+        if (options.tableUsage) await options.tableUsage.spend(request, response);
+      }
 
       answer = await serviceFor(getStore()).handle(body, { signal: gone.signal });
       if (answer.status === 404) misses.note(request);
@@ -309,7 +281,14 @@ function createHandler(options = {}) {
   return handler;
 }
 
-const handler = createHandler({ getStore: configuredStore });
+const tableUsage = createSharedLimiter({
+  name: "friend-room-create",
+  limits: { ...DEFAULT_LIMITS.create, dailyMaxEach: 60, dailyMax: 300 },
+  dailyMaxEnv: "FRIEND_ROOM_DAILY_LIMIT",
+  message: "Too many tables were set up from here. Please try again later.",
+  dailyMessage: "No more online tables can be set up today. Please try again tomorrow.",
+});
+const handler = createHandler({ getStore: configuredStore, tableUsage });
 
 module.exports = handler;
 module.exports.createHandler = createHandler;
@@ -318,5 +297,6 @@ module.exports.DEFAULT_LIMITS = DEFAULT_LIMITS;
 module.exports.MAX_BODY_BYTES = MAX_BODY_BYTES;
 module.exports.resetRateLimitsForTests = () => {
   handler.resetRateLimits();
+  tableUsage.reset();
   loggedReasons.clear();
 };

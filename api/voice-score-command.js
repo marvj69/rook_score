@@ -1,5 +1,6 @@
 const VOICE_TOOLS = require("../js/modules/09-voice-tools.js");
 const { assertBrowserOrigin, createRateLimiter, setCorsHeaders } = require("../lib/api-guards.js");
+const { createSharedLimiter } = require("../lib/shared-limits.js");
 
 const ALLOWED_ORIGIN_ENV_NAMES = ["VOICE_SCORE_ALLOWED_ORIGINS", "FIREBASE_CONFIG_ALLOWED_ORIGINS"];
 // Each planner call costs real money, so one client address gets a generous
@@ -10,6 +11,14 @@ const rateLimiter = createRateLimiter({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: RATE_LIMIT_MAX_REQUESTS,
   message: "Too many voice requests. Please wait a few minutes and try again.",
+});
+// The same allowance counted across every instance, and what one day may cost.
+const usage = createSharedLimiter({
+  name: "voice",
+  limits: { windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_MAX_REQUESTS, dailyMaxEach: 300, dailyMax: 1000 },
+  dailyMaxEnv: "VOICE_SCORE_DAILY_LIMIT",
+  message: "Too many voice requests. Please wait a while and try again.",
+  dailyMessage: "Voice actions have reached their limit for today. Please try again tomorrow.",
 });
 
 // Every planner model must take audio directly and be served by providers that
@@ -843,6 +852,7 @@ module.exports = async function handler(request, response) {
     // The app sends a bodiless GET while the mic is held so the connection and
     // function instance are warm by the time the recording is uploaded.
     if (request.method === "GET" || request.method === "HEAD") {
+      await usage.warm();
       return response.status(204).end();
     }
 
@@ -854,6 +864,7 @@ module.exports = async function handler(request, response) {
     rateLimiter.enforce(request, response);
     const bodyBuffer = await readRequestBody(request);
     const payload = parseRequestPayload(bodyBuffer, request.headers?.["content-type"]);
+    await usage.spend(request, response);
     const plan = groundStatisticsEntityPlan(await requestOpenRouterPlan(payload), payload);
     return response.status(200).json({ plan });
   } catch (error) {
@@ -879,4 +890,7 @@ module.exports.ACTION_SCHEMA = ACTION_SCHEMA;
 module.exports.VOICE_TOOL_DESCRIPTIONS = VOICE_TOOL_DESCRIPTIONS;
 module.exports.buildSystemPrompt = buildSystemPrompt;
 module.exports.normalizePlan = normalizePlan;
-module.exports.resetRateLimitsForTests = () => rateLimiter.reset();
+module.exports.resetRateLimitsForTests = () => {
+  rateLimiter.reset();
+  usage.reset();
+};

@@ -221,6 +221,7 @@ Access these via **Menu -> Settings**:
     *   Your active game state, saved games, freezer games, team names, and appearance settings (theme colors, pro mode, bid presets) are automatically backed up to Firebase.
     *   Access your data seamlessly across different devices by signing in with the same Google account.
 *   **Anonymous Users:** If you don't sign in, the app will use anonymous Firebase authentication. Your data is still saved locally. If you later sign in with Google, your local data will be merged with any existing cloud data.
+*   **Shared Devices:** Games belong to the account that last held them. Signing out asks whether to remove them from the device (only after checking that the account holds them all) or keep them there. Kept games are not uploaded while signed out, and return to the same account when it signs in again. If a different Google account signs in, it is asked whether to keep those games separate, add them to its own, or cancel; nothing is uploaded until it answers.
 *   **Data Merging:** When signing in or switching accounts, the app attempts to intelligently merge local and cloud data, prioritizing local data for the active game to prevent overwriting unsaved changes and merging arrays of games.
 *   **Deletes Stay Deleted:** The cloud document records the time of the latest Delete All Game Data (`gameDataResetAt`). A device or cloud copy that missed the delete drops its game data from before it on the next merge, and the Firestore rules refuse writes that name an older delete, so another device cannot upload the deleted games again. A device signing in to an account for the first time keeps its own games.
 
@@ -286,7 +287,7 @@ Both AI endpoints send `provider.zdr: true`, so OpenRouter only routes to Zero D
 
 To keep voice responsive, the app gathers the game context while the mic is held and pings the endpoint (a bodiless `GET`) so the function is warm before the recording uploads. Each provider call is abandoned after 5 seconds, the whole plan (including one retry) must finish within 12 seconds, and the phone gives up after 16 seconds. `vercel.json` caps the function at 20 seconds.
 
-Enabling Experimental Features opens a one-time, device-local onboarding dialog. Continuing requests microphone permission and immediately stops the permission-check stream without recording. Optional model-improvement consent is stored separately from the Experimental Features setting and defaults to off. Its Settings control is visible only while Experimental Features is enabled, and submissions require both settings to be on.
+Enabling Experimental Features opens a one-time, device-local onboarding dialog. It says that the recording, player and team names, the current score, and the scores and dates of saved games go to an outside AI service; the same note stays under the setting. Continuing requests microphone permission and immediately stops the permission-check stream without recording. Optional model-improvement consent is stored separately from the Experimental Features setting and defaults to off. Its Settings control is visible only while Experimental Features is enabled, and submissions require both settings to be on.
 
 When improvement sharing is enabled, the existing planner response supplies a text transcription without a second model call. Before one Firestore document is created, Rook Score replaces known player/team names and common email/phone patterns. Schema version 2 stores the redacted command, the planner's sanitized structured target (`status`, confirmation requirement, and full whitelisted action arguments), the final execution outcome, and a pre-execution snapshot of limited game state. That context uses placeholders such as `Player 1`, keeps only the scoring/dealer/statistics identifiers needed to resolve the command, and omits real names and unrelated game-library details. Raw audio, Base64 audio, account profile fields, and unsanitized action or game payloads are never stored.
 
@@ -314,7 +315,7 @@ Google Analytics is loaded from `js/analytics.js` on the GitHub Pages host for `
 
 ### Firestore Rules
 
-The checked-in `firestore.rules` keeps existing `rookData/{userId}` documents owner-only, refuses writes to them that predate the document's latest game data delete, and permits authenticated users to create strictly validated samples under `voiceImprovement/{userId}/samples/{sampleId}`. Client reads, updates, and deletes of improvement samples are denied. Deploy the rules with:
+The checked-in `firestore.rules` keeps existing `rookData/{userId}` documents owner-only, refuses writes to them that predate the document's latest game data delete, and permits authenticated users to create strictly validated samples under `voiceImprovement/{userId}/samples/{sampleId}`. Whoever shared improvement samples can read and delete them (Settings → Delete shared voice feedback); updates are denied. Samples shared before signing in belong to the anonymous account of that time and cannot be reached from the Google account. Deploy the rules with:
 
 ```bash
 npx firebase-tools deploy --only firestore:rules --project YOUR_FIREBASE_PROJECT_ID
@@ -326,7 +327,18 @@ The GitHub Pages build stays fully static. When the app runs from `https://marvj
 Because every GitHub project page for one account shares the `https://marvj69.github.io` origin (and therefore its `localStorage`), Rook Score only ever syncs, exports, or imports its own storage keys. The list lives in `ROOK_APP_STORAGE_KEYS` in `js/modules/03-storage-icons-presets.js` (mirrored in `js/firebase-init.js`); a test fails if a key used by the app is missing from it.
 
 ### Endpoint protection
-The voice, photo, and bug-report endpoints only accept `POST` requests that carry a browser `Origin` from an allowed site (the allowlists above, a Vercel preview deployment calling its own `/api`, or `localhost` outside production), and each applies a per-client rate limit inside the function (60 voice plans and 20 photo scans per 10 minutes, 5 bug reports per 15 minutes). Provider calls are abandoned after a fixed timeout so a hung model can never pin a function until the platform kills it. Vercel also sends `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and a `frame-ancestors` Content Security Policy for every response (see `vercel.json`).
+The voice, photo, and bug-report endpoints only accept `POST` requests that carry a browser `Origin` from an allowed site (the allowlists above, a Vercel preview deployment calling its own `/api`, or `localhost` outside production), and each applies a per-client rate limit inside the function (60 voice plans and 20 photo scans per 10 minutes, 5 bug reports per 15 minutes). A script can forge the `Origin` header, so it is not what bounds the cost: `lib/shared-limits.js` also counts usage in Firestore across every server instance, with a daily ceiling per address and for everyone.
+
+| Endpoint | Per address | Everyone, per day (UTC) | Override |
+| --- | --- | --- | --- |
+| Voice | 60 per 10 minutes, 300 per day | 1,000 | `VOICE_SCORE_DAILY_LIMIT` |
+| Photo | 20 per 10 minutes, 60 per day | 200 | `PAPER_GAME_PHOTO_DAILY_LIMIT` |
+| Bug report | 5 per 15 minutes, 10 per day | 40 | `BUG_REPORT_DAILY_LIMIT` |
+| New online table | 20 per 10 minutes, 60 per day | 300 | `FRIEND_ROOM_DAILY_LIMIT` |
+
+The counts live in `apiUsage/{endpoint}`, which only the server can reach, and hold addresses as keyed hashes for the current day only. They use the same service account as the online tables (`FRIEND_ROOM_CREDENTIALS`); without it, only the per-instance limits apply. If Firestore cannot be reached, each instance serves 20 requests per window and then refuses. Set a spending limit on the OpenRouter key as well, as the last line of defense.
+
+Provider calls are abandoned after a fixed timeout so a hung model can never pin a function until the platform kills it. Vercel also sends `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and a `frame-ancestors` Content Security Policy for every response (see `vercel.json`).
 
 ### Firebase Setup (If forking or self-hosting with cloud sync)
 If you want to use your own Firebase backend:
@@ -337,7 +349,7 @@ If you want to use your own Firebase backend:
 5.  **Enable Firebase Services:**
     *   **Authentication:** Enable "Google" and "Anonymous" sign-in methods in the Firebase Authentication section.
     *   **Firestore:** Create a Firestore database in "Production mode".
-        *   **Security Rules:** Deploy the checked-in `firestore.rules`, which covers both owner-only cloud sync and create-only voice-improvement samples. You can use the Firebase CLI command in the Firestore Rules section above or paste the file into the Firebase Console Rules tab.
+        *   **Security Rules:** Deploy the checked-in `firestore.rules`, which covers both owner-only cloud sync and voice-improvement samples that only their owner can read or delete. You can use the Firebase CLI command in the Firestore Rules section above or paste the file into the Firebase Console Rules tab.
     *   **API key restriction:** Firebase web app API keys are visible to browsers at runtime. In Google Cloud Console, restrict the key to the required Firebase APIs and your approved HTTP referrers, then rotate any key that was previously committed or deployed publicly. For the two production sites, allow `https://rook-score.vercel.app/*` and `https://marvj69.github.io/*`. Both hostnames also belong in Firebase Authentication's authorized domains. Cross-origin requests to Firebase send the origin, including when the app lives under the Pages `/rook_score/` path.
 
 ## Contributing

@@ -203,6 +203,7 @@ function initializeRookApp() {
 	    rematchDealerModal: () => closeRematchDealerModal(true),
 	    voiceExperimentalOnboardingModal: cancelVoiceExperimentalOnboarding,
 	    deleteGameDataModal: closeDeleteGameDataModal,
+	    accountGamesModal: () => window.cancelAccountGamesDialog?.(),
 	  };
 
   // Where the press began: selecting text in a field and letting go over the backdrop ends in a
