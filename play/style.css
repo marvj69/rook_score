@@ -58,6 +58,9 @@
   --ease: cubic-bezier(.2, .8, .2, 1);
   --bounce: cubic-bezier(.34, 1.56, .64, 1);
   --pace: 1;
+  /* In the installed app iOS fades and blurs the page under the status bar and about 35px below it.
+     What sits 8px under this line is clear of that. No status bar over the page, no gap. */
+  --top-safe: calc(env(safe-area-inset-top, 0px) + min(env(safe-area-inset-top, 0px) * 1.5, 28px));
   color-scheme: dark;
 }
 
@@ -107,6 +110,18 @@ h1, h2, h3, p { margin: 0; }
   display: flex;
   flex-direction: column;
 }
+/* iOS shows the page behind Safari's toolbar, further down than any viewport unit reaches: the ground runs on
+   to the edge of the screen, and the app keeps to the part in view. The root goes along with the body here and
+   below: with a body taller than its root, iOS slides a sheet up under the clock when the keyboard opens. */
+@supports (-webkit-touch-callout: none) and (height: 100lvh) {
+  html, body { height: calc(100lvh + 80px); }
+  #app { height: 100dvh; }
+}
+/* Installed, there is no toolbar and 100vh is the whole screen. iOS counts 100% and 100dvh short there by the
+   status bar's height, which left a bare strip along the bottom. */
+@media (display-mode: standalone) {
+  html, body, #app { height: 100vh; }
+}
 /* The opening screen has no ground of its own, so the table underneath steps out of the way while it is up. */
 #hud, #stage { transition: visibility 0s; }
 #app.at-home #hud, #app.at-home #stage { visibility: hidden; transition: visibility 0s .45s; }
@@ -122,7 +137,7 @@ h1, h2, h3, p { margin: 0; }
   grid-template-columns: 40px minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr) 40px;
   align-items: center;
   column-gap: 8px;
-  padding: calc(20px + env(safe-area-inset-top, 0px)) max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
+  padding: max(20px, 8px + var(--top-safe)) max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
 }
 .icon-btn {
   width: 40px;
@@ -644,7 +659,7 @@ h1, h2, h3, p { margin: 0; }
 .panel {
   width: 100%;
   max-width: 520px;
-  max-height: 94%;
+  max-height: calc(94% - var(--top-safe));
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
@@ -755,8 +770,7 @@ h1, h2, h3, p { margin: 0; }
 .net[hidden] { display: none; }
 /* Shown over the sheets too, since a button that waits on the table has this for its reason: in the strip a
    sheet always leaves above itself, clear of its close button. */
-#app.sheeted .net { position: fixed; top: calc(5px + env(safe-area-inset-top)); right: auto; left: 50%; transform: translateX(-50%); }
-#app.friends .panel { max-height: calc(94% - env(safe-area-inset-top)); }
+#app.sheeted .net { position: fixed; top: calc(5px + var(--top-safe)); right: auto; left: 50%; transform: translateX(-50%); }
 /* Four names in a headline. */
 .panel h2 .verdict.by { font-size: 30px; line-height: 1; padding: 7px 12px 5px; }
 .actions + .pad { margin-top: 22px; }
@@ -805,14 +819,14 @@ h1, h2, h3, p { margin: 0; }
   z-index: 60;
   display: flex;
   flex-direction: column;
-  padding: calc(26px + env(safe-area-inset-top)) 22px calc(20px + env(safe-area-inset-bottom));
+  padding: calc(26px + var(--top-safe)) 22px calc(20px + env(safe-area-inset-bottom));
   overflow: hidden;
   transition: opacity .35s, transform .45s var(--ease), visibility 0s;
 }
 #home.away { opacity: 0; transform: translateY(-3%); pointer-events: none; visibility: hidden; transition: opacity .35s, transform .45s var(--ease), visibility 0s .45s; }
 .home-back {
   position: absolute;
-  top: calc(8px + env(safe-area-inset-top));
+  top: calc(8px + var(--top-safe));
   right: max(14px, env(safe-area-inset-right));
   z-index: 1;
   display: inline-flex;

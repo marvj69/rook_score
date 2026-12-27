@@ -389,6 +389,35 @@ test('play.html is built from its sources, stands alone, and ships with the rele
   assert.match(read('package.json'), /"build": "[^"]*build:play && npm run build:sw"/);
 });
 
+test('the play page fills an iPhone screen and keeps clear of the blur under its status bar', () => {
+  const style = read('play/style.css');
+
+  // Installed on an iPhone, 100% and 100dvh both stop short by the status bar's height, which left a bare
+  // strip along the bottom. 100vh is the whole screen there, and has to come after the rules it overrides.
+  const base = style.indexOf('html, body { height: 100%; margin: 0; }');
+  const safari = style.indexOf('@supports (-webkit-touch-callout: none) and (height: 100lvh) {\n  html, body { height: calc(100lvh + 80px); }\n  #app { height: 100dvh; }\n}');
+  const installed = style.indexOf('@media (display-mode: standalone) {\n  html, body, #app { height: 100vh; }\n}');
+  const app = style.indexOf('\n#app {\n');
+  assert.ok(base >= 0 && app > base && safari > app && installed > safari);
+  // Root and body stay the same height (or iOS slides sheets under the clock when the keyboard opens), and
+  // the page is taller than the part in view in Safari, so it must never scroll, or stay where the keyboard put it.
+  assert.match(style, /\nbody \{[^}]*overflow: hidden;/);
+  assert.match(read('play/ui.js'), /view\.addEventListener\('resize', \(\) => \{ if \(view\.height > innerHeight - 1\) scrollTo\(0, 0\); \}\);/);
+
+  // The blur is gone about 35px below the status bar: 28px, and the 8px everything keeps under the line.
+  assert.match(style, /--top-safe: calc\(env\(safe-area-inset-top, 0px\) \+ min\(env\(safe-area-inset-top, 0px\) \* 1\.5, 28px\)\);/);
+  const rule = selector => {
+    const start = style.indexOf(`\n${selector} {`);
+    assert.ok(start >= 0, selector);
+    return style.slice(start, style.indexOf('}', start));
+  };
+  assert.match(rule('#hud'), /padding: max\(20px, 8px \+ var\(--top-safe\)\) /);
+  assert.match(rule('#home'), /padding: calc\(26px \+ var\(--top-safe\)\) /);
+  assert.match(rule('.home-back'), /top: calc\(8px \+ var\(--top-safe\)\);/);
+  assert.match(rule('.panel'), /max-height: calc\(94% - var\(--top-safe\)\);/);
+  assert.match(rule('#app.sheeted .net'), /top: calc\(5px \+ var\(--top-safe\)\);/);
+});
+
 test('an active friend-table entry waits for a handoff before drawing a single-seat hand', () => {
   const ui = read('play/ui.js');
   const context = vm.createContext({ draws: 0, hidden: 0, F: {

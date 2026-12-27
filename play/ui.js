@@ -2239,6 +2239,10 @@
     };
     if (window.ResizeObserver) new ResizeObserver(reshape).observe(stage);
     else window.addEventListener('resize', reshape);
+    // The page runs on behind Safari's toolbar (see style.css), which gives iOS room to scroll it when the
+    // keyboard opens. iOS leaves it there, with the top row cut off, so it goes back once the keyboard is gone.
+    const view = window.visualViewport;
+    if (view) view.addEventListener('resize', () => { if (view.height > innerHeight - 1) scrollTo(0, 0); });
     measure();
     syncInert();
 
