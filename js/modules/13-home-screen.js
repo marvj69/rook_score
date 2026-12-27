@@ -289,6 +289,12 @@ function renderHomeScreen() {
   const botsMeta = document.getElementById("homeBotsMeta");
   if (botsMeta) botsMeta.textContent = describeBotGames();
 
+  renderHomeAuthLabel();
+}
+
+// js/firebase-init.js also calls this whenever the account changes: signing in
+// need not change any game, and then nothing else draws Home again.
+function renderHomeAuthLabel() {
   const authLabel = document.getElementById("homeAuthLabel");
   if (authLabel) authLabel.textContent = isHomeUserSignedIn() ? "Sign out" : "Sign in to sync";
 }
