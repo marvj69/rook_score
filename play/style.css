@@ -653,7 +653,8 @@ h1, h2, h3, p { margin: 0; }
 
 /* ---------- Sheets ---------- */
 
-.sheet { position: fixed; inset: 0; z-index: 70; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, .6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: fade .2s both; }
+/* The clear border is the part under the keyboard: the panel keeps to the rest (see ui.js). */
+.sheet { position: fixed; inset: 0; border-bottom: var(--keys, 0) solid transparent; z-index: 70; display: flex; align-items: flex-end; justify-content: center; background: rgba(0, 0, 0, .6); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); animation: fade .2s both; }
 .sheet.center { align-items: center; padding: 16px; background: rgba(3, 6, 20, .62); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 @keyframes fade { from { opacity: 0; } }
 .panel {

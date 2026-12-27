@@ -2239,10 +2239,17 @@
     };
     if (window.ResizeObserver) new ResizeObserver(reshape).observe(stage);
     else window.addEventListener('resize', reshape);
-    // The page runs on behind Safari's toolbar (see style.css), which gives iOS room to scroll it when the
-    // keyboard opens. iOS leaves it there, with the top row cut off, so it goes back once the keyboard is gone.
+    // The keyboard covers the page without making it shorter, so a sheet is told how much of it is covered (see
+    // .sheet) and rises clear. iOS may also scroll the page, which runs on behind Safari's toolbar (see
+    // style.css), and leave it there: it always goes back to the top. innerHeight is no measure here, since
+    // Safari shortens it part way. A small difference is a toolbar, and any at all while zoomed in is the zoom.
     const view = window.visualViewport;
-    if (view) view.addEventListener('resize', () => { if (view.height > innerHeight - 1) scrollTo(0, 0); });
+    if (view) view.onresize = view.onscroll = () => {
+      const covered = app.clientHeight - view.height;
+      if (view.scale > 1.01) return;
+      app.style.setProperty('--keys', (covered > 150 ? covered : 0) + 'px');
+      scrollTo(0, 0);
+    };
     measure();
     syncInert();
 
