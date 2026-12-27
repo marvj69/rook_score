@@ -902,7 +902,6 @@ async function saveCompletedGameSnapshot({ resetAfterSave = false } = {}) {
     );
     return null;
   }
-  scheduleProbabilityPersonalizationRefresh(savedGames, { force: true });
   emitRookEvent(
       "game_saved",
       getRookGameEventParams(gameObj, {

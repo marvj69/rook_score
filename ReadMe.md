@@ -40,7 +40,7 @@
     *   **Voice Follow-ups:** Remembers the original voice request and the LLM's clarification question or answer so short follow-ups ("Carol", "and theirs?") can complete the same request.
     *   **Optional Improvement Sharing:** With Experimental Features enabled, users can separately opt in to share redacted command text, sanitized structured action targets, limited game context, and outcomes for future model improvement. Rook Score omits raw audio and replaces known names before saving a sample. Other details spoken in a command can remain in its text.
     *   **"Must Win By Making Bid" Rule:** Optional game rule setting.
-    *   **Pro Mode:** Enables win probability display during active games.
+    *   **Pro Mode:** Shows each team's chance of winning the game, updated as soon as a bid is chosen and after every hand. The odds follow the "Must Win By Making Bid" setting.
     *   **0-Point Handling:** Smart popup to confirm 180 or 360-point bonus for the bidding team if the opposing team scores 0.
     *   **Table-Talk/Cheating Penalty:** Flag a team for table-talk with configurable penalties (deduct bid amount or a fixed point value).
 *   **User Experience:**
@@ -203,7 +203,7 @@ Access these via **Menu -> Settings**:
     *   **Must win by making bid:** If enabled, the bidding team must achieve their bid value to win the game, even if their total score is over 500 but they failed their last bid.
     *   **Misdeal Handling:** Show a Misdeal button to skip to the next dealer without changing scores.
 *   **Appearance & Features:**
-    *   **Pro Mode:** Toggle to enable/disable the win probability display during active games.
+    *   **Pro Mode:** Turn the win probability on or off. With a bid chosen, it also shows the odds if the bid is made and if it goes set.
     *   **Experimental Features:** Show preview controls such as the microphone-powered voice actions. This is off by default.
     *   **Spoken voice replies:** When Experimental Features is on, choose whether voice answers and results are read aloud. This is on by default and stored only on this device.
     *   **Help improve voice actions:** When Experimental Features is on, separately opt in or out of sharing redacted command text, sanitized structured action targets, limited game context, and action outcomes. This control is hidden when Experimental Features is off.

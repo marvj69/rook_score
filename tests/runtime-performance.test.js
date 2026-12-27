@@ -69,7 +69,7 @@ function createRuntime(bundled, readyState = 'loading') {
     get length() { return storage.size; },
   };
   const context = vm.createContext({
-    console, document, localStorage, URL,
+    console, document, localStorage, URL, atob,
     navigator: { userAgent: 'test', platform: 'test' },
     location: { hostname: 'localhost', origin: 'http://localhost' },
     innerHeight: 844, innerWidth: 390, addEventListener: listen('window'),
@@ -170,27 +170,31 @@ for (const bundled of [false, true]) {
     assert.equal(writes, initialWrites);
   });
 
-  test(`${label}: current model skips empirical indexing and legacy models retain it`, () => {
+  test(`${label}: win odds need no download, unpack only the table in use, and rate the players once`, () => {
     const app = createRuntime(bundled);
     app.run(`
-      state = { ...DEFAULT_STATE, rounds: [
+      state = { ...DEFAULT_STATE, usPlayers: ['Ann', 'Bob'], demPlayers: ['Cy', 'Di'], rounds: [
         { biddingTeam: 'us', bidAmount: 120, usPoints: 140, demPoints: 40,
           runningTotals: { us: 140, dem: 40 } }
       ] };
-      globalThis.testGames = [{ id: 'test', rounds: state.rounds, finalScore: { us: 500, dem: 200 } }];
-      globalThis.predicted = calculateWinProbabilityComplex(state, testGames);
+      globalThis.testGames = [{ id: 'test', winner: 'us', rounds: state.rounds, usPlayers: ['Ann', 'Bob'], demPlayers: ['Cy', 'Di'] }];
+      globalThis.fits = 0;
+      const fitRatings = fitOpponentAdjustedPlayerRatings;
+      fitOpponentAdjustedPlayerRatings = (...args) => { fits += 1; return fitRatings(...args); };
+      globalThis.predicted = getWinProbability(state, testGames);
     `);
-    assert.equal(app.run('PROB_CACHE.size'), 0);
+    assert.equal(app.run('Object.keys(PLAY_OUT_TABLES).join()'), 'standard');
+    app.run(`
+      for (const bidAmount of ['120', '125', '130']) getWinProbability({ ...state, biddingTeam: 'us', bidAmount }, testGames);
+      getWinProbability(state, JSON.parse(JSON.stringify(testGames)));
+    `);
+    assert.equal(app.run('fits'), 1, 'choosing bids, or reading the same library again, does not refit the ratings');
     app.loadProbability();
-    app.run('state.showWinProbability = true; generateProbabilityBreakdown();');
-    assert.equal(app.run('PROB_CACHE.size'), 0, 'the explanation also skips the unused table');
-    assert.equal(app.run(`JSON.stringify(predicted) === JSON.stringify(
-      toDisplayProbabilityPercents(getModelProbabilitySnapshotForState(state, getActiveRuntimeModel(), null, testGames).modelProbUs)
-    )`), true);
-    app.run(`calculateWinProbabilityComplex(state, testGames, {
-      model: ${read('js/model_runtime_v1.json')}, personalization: null
-    });`);
-    assert.equal(app.run('PROB_CACHE.size'), 1);
+    app.run('state.showWinProbability = true; globalThis.explained = generateProbabilityBreakdown();');
+    assert.equal(app.run('explained.includes(`<strong>${getWinProbability(state, getRatedGames()).us}%</strong>`)'), true);
+    app.run("setLocalStorage('rookMustWinByBid', true); getWinProbability(state, testGames);");
+    assert.equal(app.run('Object.keys(PLAY_OUT_TABLES).join()'), 'standard,mustWin');
+    assert.doesNotMatch(read(bundled ? 'js/app.bundle.js' : 'js/modules/02-win-prob-engine.js'), /model_runtime/);
   });
 
   test(`${label}: probability explanation loads once from the Pages base path`, async () => {
@@ -212,7 +216,7 @@ for (const bundled of [false, true]) {
     await first;
     await app.run('loadProbabilityExplanation()');
     assert.equal(scripts.length, 1);
-    assert.equal(app.run('typeof generateComplexProbabilityBreakdown'), 'function');
+    assert.equal(app.run('typeof generateProbabilityBreakdown'), 'function');
   });
 
   test(`${label}: probability explanation can retry a failed download`, async () => {
@@ -1154,14 +1158,13 @@ test('statistics work offline: their lazy bundle and styles are precached', () =
   assert.match(read('.github/workflows/pages.yml'), /git diff --exit-code -- [^\n]*js\/stats\.bundle\.js/);
 });
 
-test('Pages ships every local precache asset and the runtime model requested by the app', () => {
+test('Pages ships every local precache asset and every lazily loaded file', () => {
   const workflow = read('.github/workflows/pages.yml');
   assert.match(workflow, /node scripts\/stage-static-site\.mjs _pages/);
   const copiedFiles = require('../scripts/static-site-files.cjs');
   const precacheBlock = read('service-worker.js').match(/const urlsToCache = \[([\s\S]*?)\];/)[1];
   const precacheFiles = [...precacheBlock.matchAll(/"\.\/([^"]+)"/g)].map(match => match[1]);
-  const modelFile = read('js/modules/02-win-prob-engine.js').match(/RUNTIME_MODEL_PATH = "\.\/([^"]+)"/)[1];
-  for (const file of [...precacheFiles, modelFile, 'js/voice-score.bundle.js', 'js/probability-explanation.bundle.js', 'css/probability-explanation.css', 'js/stats.bundle.js', 'css/stats.css']) {
+  for (const file of [...precacheFiles, 'js/voice-score.bundle.js', 'js/probability-explanation.bundle.js', 'css/probability-explanation.css', 'js/stats.bundle.js', 'css/stats.css']) {
     assert.equal(existsSync(path.join(root, file)), true, `${file} exists`);
     assert.equal(copiedFiles.includes(file), true, `${file} is deployed`);
   }

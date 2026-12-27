@@ -1,6 +1,6 @@
 // CACHE_NAME is stamped by scripts/stamp-service-worker.mjs from the contents
 // of the files below, so any runtime change ships a fresh cache automatically.
-const CACHE_NAME = "rook-cache-befc56c42308e229";
+const CACHE_NAME = "rook-cache-094a8ec67872d5c3";
 const CACHE_NAME_PREFIX = "rook-cache-";
 const OFFLINE_URL = "index.html"; // Use relative path
 // Play vs. Bots: the one other page of a release, opened from the app.
@@ -18,7 +18,6 @@ const urlsToCache = [
   "./js/probability-explanation.bundle.js",
   "./js/stats.bundle.js",
   "./js/voice-score.bundle.js",
-  "./js/model_runtime_v2.json",
   "./js/firebase-init.js",
   "./manifest.json",
   "./icons/icon-192x192.png",

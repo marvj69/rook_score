@@ -557,6 +557,26 @@ test('every game is replayed hand by hand through the win-probability model', ()
   assert.equal(dull.recordBook.find(record => record.id === 'upset'), undefined, 'no upset when the winner was always ahead');
 });
 
+test('the deciding hand settles the win chances, and they follow the "must win by making bid" rule', () => {
+  // Us leads late, then goes set and hands Dem the game.
+  const game = makeGame({
+    at: NOW - DAY, winner: 'dem',
+    rounds: [round('us', 130, 0, [180, 0]), round('us', 130, 0, [160, 20]), round('dem', 150, 0, [40, 360]), round('us', 130, 0, [-130, 180])],
+  });
+  const [rec] = statsNormalizeGames([game]);
+  assert.equal(rec.winChances.at(-1), 0.001, 'the game is over, whatever the score alone would say');
+  assert.equal(rec.turningPoint.hand, 4);
+  setLocalStorage('rookMustWinByBid', true);
+  try {
+    const [strict] = statsNormalizeGames([game]);
+    assert.equal(strict.winChances.length, rec.winChances.length);
+    assert.notDeepEqual(strict.winChances, rec.winChances, 'not the chances remembered for the other rule');
+  } finally {
+    localStorage.removeItem('rookMustWinByBid');
+  }
+  assert.deepEqual(statsNormalizeGames([game])[0].winChances, rec.winChances);
+});
+
 test('a hundred-game library keeps win chances sane for every game', () => {
   const m = model(crowdedLibrary(100, 4));
   for (const rec of m.records) {

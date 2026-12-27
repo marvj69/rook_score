@@ -117,13 +117,6 @@ function closeProbabilityModal() {
   }
 }
 
-function getBucketRange(bucketedScore) {
-  const abs = Math.abs(bucketedScore);
-  if (abs === 0) return "0";
-  if (abs === 180) return "161+";
-  const lower = abs - 19;
-  return `${lower}-${abs}`;
-}
 function buildNameRecencyMaps(teamsObj = null) {
   const playerRecency = new Map();
   const teamRecency = new Map();

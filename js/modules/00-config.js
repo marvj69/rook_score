@@ -18,9 +18,7 @@ const MISDEAL_HANDLING_KEY = "misdealHandlingEnabled";
 const GAME_DATA_EXPORT_FORMAT = "rook-score-game-data";
 const GAME_DATA_EXPORT_VERSION = 1;
 const MAX_GAME_DATA_IMPORT_BYTES = 15 * 1024 * 1024;
-const PROB_CACHE = new Map();   // memoise across calls
 const LOCAL_STORAGE_CACHE = new Map();
-const WIN_PROB_CACHE = { key: null, value: null };
 const TEAM_STORAGE_VERSION = 2;
 const TEAM_KEY_SEPARATOR = "||";
 function sanitizeTotals(input) {

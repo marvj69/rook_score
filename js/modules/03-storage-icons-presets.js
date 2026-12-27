@@ -499,7 +499,6 @@ function rehydrateImportedGameData() {
   updateProModeUI(proModeEnabled);
   loadSettings();
   resetRenderAnimationState();
-  scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
   renderApp();
 }
 

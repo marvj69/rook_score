@@ -113,13 +113,6 @@ function initializeRookApp() {
   loadCurrentGameState(); // Load after theme
   initializeCurrentGameTimer();
   loadSettings(); // Load settings after game state
-  scheduleProbabilityPersonalizationRefresh();
-  loadRuntimeModel().then((model) => {
-    // The fetched model usually matches the bundled one; only re-render when it differs.
-    if (!RUNTIME_MODEL_STATE.lastLoadChanged) return;
-    scheduleProbabilityPersonalizationRefresh(getRatedGames(), { force: true });
-    scheduleRender();
-  });
   initializeVoiceScoreModuleWhenEnabled();
 
   const experimentalFeaturesToggle = document.getElementById("experimentalFeaturesToggle");
@@ -580,31 +573,19 @@ if (typeof module !== 'undefined' && module.exports) {
     statsRestoreFocus,
     getStatisticsRoster,
     getStatsUiForTests: () => statsUi,
-    bucketScore,
-    getBucketRange,
-    generateComplexProbabilityBreakdown,
     generateProbabilityBreakdown,
     buildProbabilityTimeline,
     enhanceProbabilityExplanation,
-    buildProbabilityIndex,
-    MODEL_FEATURE_SET,
-    LEGACY_MODEL_FEATURE_SET,
-    FALLBACK_RUNTIME_MODEL,
-    PROBABILITY_PERSONALIZATION_KEY,
-    buildModelFeatureVector,
-    extractModelFeaturesFromRoundContext,
-    predictBaseModelProbabilityFromFeatures,
-    normalizeRuntimeModelArtifact,
+    WIN_PROB_MODEL,
+    toDisplayProbabilityPercents,
+    getPlayOutChance,
+    getActiveBid,
+    getPlayOutBidChances,
     fitOpponentAdjustedPlayerRatings,
     buildHierarchicalPlayerStrengthProfile,
     getHierarchicalPlayerPriorForState,
-    fitPersonalizationCalibration,
-    ensureProbabilityPersonalizationForGames,
-    getModelProbabilitySnapshotForState,
-    buildWinProbabilityCacheKey,
+    getWinProbabilitySnapshot,
     getWinProbability,
-    calculateWinProbabilityComplex,
-    calculateWinProbability,
     validateBid,
     validatePoints,
     isUsableBid,

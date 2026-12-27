@@ -15,7 +15,8 @@
     "training:normalize:live": "node scripts/export-live-rook-training-data.mjs",
     "training:candidate": "python3 'Logistic Regression Model/run_normalized_candidate.py'",
     "training:replay": "python3 'Logistic Regression Model/run_engine_replay.py'",
-    "training:run": "npm run training:normalize:live && npm run training:candidate && npm run training:replay && npm run training:test",
+    "training:play-out": "python3 'Logistic Regression Model/run_play_out_model.py'",
+    "training:run": "npm run training:normalize:live && npm run training:play-out && npm run training:test",
     "training:test": "node --test tests/training-data.test.mjs && python3 tests/training_model_test.py"
   },
   "devDependencies": {

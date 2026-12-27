@@ -210,7 +210,7 @@ function renderTeamCard(teamKey, score, winProb, isScorePreview = false) {
     // Inner div for probability text to ensure z-index works with sunken-selected's ::after
     winProbDisplay = `
       <div class="mt-1 rounded-full py-1 relative win-pill" style="background-color: ${teamColorVar}; background-color: color-mix(in srgb, ${teamColorVar} ${shade}%, #000);">
-        <span class="relative font-medium" style="color: ${teamInkVar}; z-index: 1;">Win: ${prob.toFixed(1)}%</span>
+        <span class="relative font-medium" style="color: ${teamInkVar}; z-index: 1;">Win: ${prob}%</span>
       </div>`;
   }
   const animDelay = teamKey === "us" ? "0s" : "0.1s";
@@ -392,11 +392,29 @@ function renderScoreInputCard() {
               <input id="customBidInput" type="text" inputmode="none" readonly aria-readonly="true" aria-label="Custom bid amount" aria-haspopup="dialog" aria-controls="scoreKeypadSheet" aria-expanded="${activeScoreKeypadTarget === "bid"}" value="${customBidValueAttr}" placeholder="Tap to enter bid" onclick="openScoreKeypad('bid')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openScoreKeypad('bid'); } else if (event.key === 'Escape') { closeScoreKeypad(); }" class="score-number-display w-full border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 ${focusRingColor} transition dark:bg-gray-700 dark:border-gray-500 dark:text-white" />
               ${customBidProblem ? `<p class="mt-1.5 text-sm font-medium text-red-600 dark:text-red-300" role="status">${escapeHtmlValue(customBidProblem)}</p>` : ""}
             </div>` : ""}
+            ${renderBidOdds()}
           </div>
           ${(bidAmount || (showCustomBid && isUsableBid(customBidValue))) ? renderPointsInput() : ""}
         </form>
       </div>
     </div>`;
+}
+// What the chosen bid is worth to the side that took it: its odds if it makes the bid, and if it goes set.
+function renderBidOdds() {
+  if (!state.showWinProbability || state.gameOver || !state.rounds.length) return "";
+  const { bid } = getWinProbabilitySnapshot(state, getRatedGames());
+  if (!bid) return "";
+  // 100% and 0% appear only when that result ends the game.
+  const percent = probUs => {
+    const chance = bid.side === "us" ? probUs : 1 - probUs;
+    return chance === 0 || chance === 1 ? chance * 100 : toDisplayProbabilityPercents(chance).us;
+  };
+  const name = escapeHtmlValue(bid.side === "us" ? (state.usTeamName || "Us") : (state.demTeamName || "Dem"));
+  return `<p id="bidOdds" class="mt-3 flex flex-wrap gap-x-3 text-sm text-gray-600 dark:text-gray-300">
+      <span class="w-full">Win odds for <span class="name-clip">${name}</span></span>
+      <span>Make it: <strong class="text-gray-900 dark:text-white">${percent(bid.made)}%</strong></span>
+      <span>Go set: <strong class="text-gray-900 dark:text-white">${percent(bid.set)}%</strong></span>
+    </p>`;
 }
 function renderPointsInput() {
   const { biddingTeam, enterBidderPoints, usTeamName, demTeamName } = state;
