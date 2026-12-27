@@ -400,9 +400,8 @@ test('the play page fills an iPhone screen and keeps clear of the blur under its
   const app = style.indexOf('\n#app {\n');
   assert.ok(base >= 0 && app > base && safari > app && installed > safari);
   // Root and body stay the same height (or iOS slides sheets under the clock when the keyboard opens), and
-  // the page is taller than the part in view in Safari, so it must never scroll, or stay where the keyboard put it.
+  // the page is taller than the part in view in Safari, so it must never scroll.
   assert.match(style, /\nbody \{[^}]*overflow: hidden;/);
-  assert.match(read('play/ui.js'), /view\.addEventListener\('resize', \(\) => \{ if \(view\.height > innerHeight - 1\) scrollTo\(0, 0\); \}\);/);
 
   // The blur is gone about 35px below the status bar: 28px, and the 8px everything keeps under the line.
   assert.match(style, /--top-safe: calc\(env\(safe-area-inset-top, 0px\) \+ min\(env\(safe-area-inset-top, 0px\) \* 1\.5, 28px\)\);/);
@@ -416,6 +415,52 @@ test('the play page fills an iPhone screen and keeps clear of the blur under its
   assert.match(rule('.home-back'), /top: calc\(8px \+ var\(--top-safe\)\);/);
   assert.match(rule('.panel'), /max-height: calc\(94% - var\(--top-safe\)\);/);
   assert.match(rule('#app.sheeted .net'), /top: calc\(5px \+ var\(--top-safe\)\);/);
+});
+
+test('a sheet rises clear of the phone keyboard and the page behind it stays put', () => {
+  const ui = read('play/ui.js');
+  const style = read('play/style.css');
+  assert.match(style, /\n\.sheet \{[^}]*border-bottom: var\(--keys, 0\) solid transparent;/);
+
+  const start = ui.indexOf('const view = window.visualViewport;');
+  const end = ui.indexOf('measure();', start);
+  assert.ok(start >= 0 && end > start);
+  const run = view => {
+    const seen = { keys: null, scrolls: [] };
+    const context = vm.createContext({
+      window: { visualViewport: view },
+      app: { clientHeight: 714, style: { setProperty: (name, value) => { if (name === '--keys') seen.keys = value; } } },
+      scrollTo: (x, y) => seen.scrolls.push([x, y]),
+      // What Safari reports part way through: no use for telling whether the keyboard is up.
+      innerHeight: 412,
+    });
+    vm.runInContext(`{ ${ui.slice(start, end)} }`, context);
+    return seen;
+  };
+
+  const view = { height: 412, scale: 1 };
+  const seen = run(view);
+  view.onresize();
+  assert.equal(seen.keys, '302px');
+  // iOS slides the page to look for the field: it goes straight back.
+  view.onscroll();
+  assert.equal(seen.keys, '302px');
+  assert.deepEqual(seen.scrolls, [[0, 0], [0, 0]]);
+  // A toolbar, or the few points iOS forgets to give back after the keyboard, is not a keyboard.
+  view.height = 646;
+  view.onresize();
+  assert.equal(seen.keys, '0px');
+  view.height = 714;
+  view.onresize();
+  assert.equal(seen.keys, '0px');
+  assert.equal(seen.scrolls.length, 4);
+  // Zoomed in by hand, the page is left alone.
+  Object.assign(view, { height: 300, scale: 2 });
+  view.onscroll();
+  assert.equal(seen.keys, '0px');
+  assert.equal(seen.scrolls.length, 4);
+  // A browser without the visual viewport still starts.
+  assert.doesNotThrow(() => run(undefined));
 });
 
 test('an active friend-table entry waits for a handoff before drawing a single-seat hand', () => {
