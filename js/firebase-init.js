@@ -565,6 +565,7 @@ function getSafeProfileImageUrl(rawUrl) {
 }
 
 function updateAuthUI(user) {
+  window.renderHomeAuthLabel?.();
   const authLabel = document.getElementById("authLabel");
   if (!authLabel) return;
   authLabel.textContent = "Sign in with Google";
@@ -1881,6 +1882,7 @@ function watchAuthState() {
       mergeUserDataForCurrentUser(user);
     } else {
       lastMergedAuthUid = null;
+      updateAuthUI(null); // Signed out already, however long the anonymous session takes.
       signInAnonymously(auth)
         .then((anonUserCredential) => {
           window.firebaseReady = true;

@@ -84,6 +84,8 @@ function browser({ local = {}, cloud = {}, signedInAs = null, quota = Infinity }
       openModal: id => element(id).classList.remove('hidden'),
       closeModal: id => element(id).classList.add('hidden'),
       showWarningToast: text => page.toasts.push(text),
+      // As js/modules/13-home-screen.js words it, from the account in use at that moment.
+      renderHomeAuthLabel() { page.homeLabel = world.user && !world.user.isAnonymous ? 'Sign out' : 'Sign in to sync'; },
       addEventListener: (type, listener) => { if (type === 'storage') storageListeners.push(listener); },
     };
     window.window = window;
@@ -431,6 +433,27 @@ test('games changing hands in one tab reach the other', async () => {
   assert.ok(page.refreshes > refreshes, 'the old game is no longer in memory');
   await until(() => world.cloud.bob, 'Bob’s merge');
   assert.equal(world.read(ASIDE), undefined);
+});
+
+test('Home says whether someone is signed in even when signing in brings no new games', async () => {
+  const world = browser({ local: { savedGames: [game('a1')], [OWNER]: { uid: 'alice' } }, cloud: { alice: { savedGames: [game('a1')] } } });
+  const page = await world.openPage();
+  await until(() => world.user?.isAnonymous && page.homeLabel, 'the anonymous session');
+  assert.equal(page.homeLabel, 'Sign in to sync');
+  const refreshes = page.refreshes;
+  world.signIn('alice');
+  assert.equal(page.homeLabel, 'Sign out');
+  // A save is sent only after the sign-in's merge has finished.
+  assert.equal(await page.window.syncToFirestore('proModeEnabled', true), true);
+  assert.equal(page.refreshes, refreshes, 'nothing else drew Home again');
+
+  // Signed out with no network, the anonymous session never comes.
+  world.offline = true;
+  const leaving = page.window.signOutUser();
+  await until(page.dialogOpen, 'the question');
+  page.tap('Secondary');
+  assert.equal(await leaving, true);
+  assert.equal(page.homeLabel, 'Sign in to sync');
 });
 
 test('a backup never carries the owner or another account’s games', () => {
