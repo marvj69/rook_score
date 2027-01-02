@@ -1,16 +1,12 @@
-/* Team colors. The score keeper tints everything from two colors, one per
-   team, which the player picks in its settings and which it keeps under the
-   two storage keys below. The table is lit in the same pair. This only reads
-   them: colors are changed in the keeper, in one place.
-   This runs in the head, so the first paint already has the saved colors. */
+/* Team markers use the colors selected in the score keeper. This read-only
+   script runs in the head so the first paint already has the saved pair. */
 (function () {
   'use strict';
 
   const KEYS = { us: 'customUsColor', them: 'customDemColor' };
   const DEFAULTS = { us: '#4f8cff', them: '#ff5c5c' };
   const WHITE = '#ffffff';
-  const DARK_INK = '#0b1020';
-  const PANEL_LUMINANCE = 0.0108; // the dark panels that team-colored text has to read on
+  const PANEL_LUMINANCE = 0.033; // the lightest table surface behind team labels
 
   // Any stored value to a six-digit lower-case hex color, or '' if it is not one.
   function clean(v) {
@@ -37,27 +33,19 @@
     return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join('');
   }
 
-  // What goes with a team color: the ink that reads on top of it, and a shade of it light enough to read as text on a dark panel.
-  function tokens(color) {
-    const ink = contrast(1, luminance(color)) >= 2.5 ? WHITE : DARK_INK;
+  // Keep dark custom colors legible as small text on the table.
+  function teamText(color) {
     let text = color;
     for (let t = 0.1; t <= 1 && contrast(luminance(text), PANEL_LUMINANCE) < 4.5; t += 0.1) text = blend(color, WHITE, t);
-    return { ink, text };
+    return text;
   }
 
   function paint(el, us, them) {
-    const a = tokens(us);
-    const b = tokens(them);
-    const lip = ink => (ink === WHITE ? '0 2px 0 rgba(0, 0, 0, .2)' : 'none');
     const s = el.style;
     s.setProperty('--primary-color', us);
-    s.setProperty('--primary-ink', a.ink);
-    s.setProperty('--primary-text', a.text);
-    s.setProperty('--primary-ink-shadow', lip(a.ink));
+    s.setProperty('--primary-text', teamText(us));
     s.setProperty('--accent-color', them);
-    s.setProperty('--accent-ink', b.ink);
-    s.setProperty('--accent-text', b.text);
-    s.setProperty('--accent-ink-shadow', lip(b.ink));
+    s.setProperty('--accent-text', teamText(them));
   }
 
   function read() {
@@ -78,5 +66,4 @@
     addEventListener('pageshow', e => { if (e.persisted) apply(); });
   }
 
-  self.TeamColors = { DEFAULTS, clean, tokens, paint, read };
 })();

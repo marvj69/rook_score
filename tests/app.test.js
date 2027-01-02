@@ -6383,6 +6383,21 @@ function renderScoreboardWith(overrides) {
   }
 }
 
+test('the opening card guide agrees with Play and yields to scoring, history and redo', () => {
+  const { PTS_BY_RANK, TOTAL_POINTS } = require('../play/engine.js');
+  const start = renderScoreboardWith({ rounds: [] }).html;
+  const guide = start.match(/<aside class="point-guide"[^]*?<\/aside>/)?.[0];
+  assert.ok(guide);
+  const values = [...guide.matchAll(/<dt>([^]*?)<\/dt><dd>(\d+) pts<\/dd>/g)];
+  const actual = Object.fromEntries(values.map(([, rank, pts]) => [rank.includes('Bird') ? 0 : Number(rank), Number(pts)]));
+  const expected = Object.fromEntries(PTS_BY_RANK.map((pts, rank) => [rank, pts]).filter(([, pts]) => pts));
+  assert.deepEqual(actual, expected);
+  assert.ok(guide.includes(`${TOTAL_POINTS} points per hand`));
+  for (const overrides of [{ rounds: [], biddingTeam: 'us' }, {}, { rounds: [], undoneRounds: [{}] }]) {
+    assert.doesNotMatch(renderScoreboardWith(overrides).html, /class="point-guide"/);
+  }
+});
+
 test('Pro Mode shows whole-number odds, and what a chosen bid is worth to the side that took it', () => {
   const rounds = [{ biddingTeam: 'us', bidAmount: 130, usPoints: 140, demPoints: 40, runningTotals: { us: 460, dem: 300 } }];
   const plain = renderScoreboardWith({ showWinProbability: true, rounds }).html;
@@ -6458,7 +6473,7 @@ test('the final score lists both teams, preserves score signs and escapes the wi
   });
   const result = html.slice(html.indexOf('data-overlay="gameover"'));
   assert.match(result, /aria-describedby="gameOverWinner finalScores"/);
-  assert.match(result, /A &amp; &lt;B&gt; Wins!/);
+  assert.match(result, /Game Over · Winner<[^]*?id="gameOverWinner"[^>]*>A &amp; &lt;B&gt;<\/h2>/);
   assert.doesNotMatch(result, /<B>/);
   assert.match(result, /id="finalScores"[\s\S]*?>520<[^]*G &amp; H[\s\S]*?>-10</);
 });

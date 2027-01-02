@@ -138,6 +138,7 @@ function renderApp() {
     </div>
     ${error && activeScoreKeypadTarget !== "points" ? `<div>${renderErrorAlert(error)}</div>` : ""}
     ${renderScoreInputCard()}
+    ${!biddingTeam && !gameOver && !rounds.length && !state.undoneRounds.length ? renderPointGuide() : ""}
     ${renderHistoryCard()}
     ${renderGameOverOverlay()}
     ${activeScoreKeypadTarget === "bid"
@@ -340,6 +341,17 @@ function renderRoundCorrectionControls() {
     <button id="roundRedoBtn" type="button" class="${buttonClass}" onclick="handleRedo(event)" ${!undoneRounds.length && !state.undoneMisdeals.length ? "disabled" : ""}>${Icons.Redo}<span>Redo</span></button>`;
 }
 
+// A quick counting reference occupies the space that the bid and history will use.
+function renderPointGuide() {
+  return `<aside class="point-guide" aria-labelledby="guideHeading">
+    <h2 id="guideHeading">Card values</h2>
+    <dl>${[[1, 15], [5, 5], [10, 10], [14, 10], ["Bird", 20]].map(([rank, points]) =>
+      `<div><dt>${rank === "Bird" ? '<svg viewBox="6 43 125 108" aria-hidden="true"><use href="#rook-bird"/></svg><span class="sr-only">Bird</span>' : rank}</dt><dd>${points} pts</dd></div>`
+    ).join("")}</dl>
+    <p>180 points per hand</p>
+  </aside>`;
+}
+
 function renderScoreInputCard() {
   const { biddingTeam, bidAmount, showCustomBid, customBidValue, rounds, gameOver, undoneRounds, pendingPenalty } = state;
   if (gameOver || !biddingTeam) {
@@ -475,7 +487,10 @@ function handleHistoryEditKey(e, idx, field) {
   } else if (e.key === "Escape") {
     e.preventDefault();
     cancelHistoryEdit();
-  }
+  } else return;
+  scheduleFrame(() => {
+    if (!state.gameOver) document.getElementById(`history-cell-${idx}-${field}`)?.focus({ preventScroll: true });
+  });
 }
 function recalcRunningTotals(rounds, startingTotals) {
   const baseTotals = sanitizeTotals(startingTotals);
@@ -597,14 +612,26 @@ function getHistoryRoundsForDisplay(rounds) {
   return rounds.map((round, idx) => ({ round, idx })).reverse();
 }
 
+function renderHistoryField(round, idx, field, team) {
+  const bid = field === "bid";
+  const value = getHistoryCellValue(round, field);
+  const label = escapeAttribute(`${team} ${bid ? "bid" : "score"} for round ${idx + 1}`);
+  // Leave inputmode off totals so the iPhone keyboard keeps the minus key.
+  if (isHistoryCellEditing(idx, field)) {
+    return `<input id="history-edit-${idx}-${field}" type="number" ${bid ? 'inputmode="numeric"' : ""} step="5"
+      class="history-field" aria-label="${label}" value="${value}"
+      onkeydown="handleHistoryEditKey(event, ${idx}, '${field}')" onblur="commitHistoryEdit(${idx}, '${field}', this.value)" />`;
+  }
+  return `<button id="history-cell-${idx}-${field}" type="button" class="history-edit-cell"
+    onclick="startHistoryEdit(${idx}, '${field}')" aria-label="Edit ${label}, ${value}">${value}</button>`;
+}
+
 function renderHistoryCard() {
   const { rounds, usTeamName, demTeamName } = state;
   const labelUs = usTeamName || "Us";
   const labelDem = demTeamName || "Dem";
   const labelUsDisplay = escapeHtmlValue(labelUs);
   const labelDemDisplay = escapeHtmlValue(labelDem);
-  const labelUsAttr = escapeAttribute(labelUs);
-  const labelDemAttr = escapeAttribute(labelDem);
   if (!rounds.length) return hasStartedCurrentGameTimer(state)
     ? renderCurrentGameTimer()
     : "";
@@ -664,42 +691,24 @@ function renderHistoryCard() {
         <div>
           ${getHistoryRoundsForDisplay(rounds).map(({ round, idx }) => {
             const biddingTeamLabel = round.biddingTeam === "us" ? (round.usTeamNameOnRound || labelUs) : (round.demTeamNameOnRound || labelDem);
-            const biddingTeamLabelAttr = escapeAttribute(biddingTeamLabel);
-            const bidValue = Number.isFinite(Number(round.bidAmount)) ? round.bidAmount : 0;
-            const usValue = Number.isFinite(Number(round.runningTotals?.us)) ? round.runningTotals.us : 0;
-            const demValue = Number.isFinite(Number(round.runningTotals?.dem)) ? round.runningTotals.dem : 0;
-            const bidInput = isHistoryCellEditing(idx, "bid")
-              ? `<input id="history-edit-${idx}-bid" type="number" inputmode="numeric" class="w-16 bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-center text-black dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${bidValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'bid')" onblur="commitHistoryEdit(${idx}, 'bid', this.value)" />`
-              : `<button type="button" class="history-edit-cell inline-flex items-center text-black dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 rounded px-1" onclick="startHistoryEdit(${idx}, 'bid')" aria-label="Edit ${biddingTeamLabelAttr} bid for round ${idx + 1}">${bidValue}</button>`;
-            const bidContent = round.biddingTeam === "us"
-              ? `<div class="flex items-center justify-center gap-1"><span class="text-gray-800 dark:text-white">←</span>${bidInput}</div>`
-              : `<div class="flex items-center justify-center gap-1">${bidInput}<span class="text-gray-800 dark:text-white">→</span></div>`;
-            // No inputmode on the totals: the iPhone's numeric pad has no minus key, and a total can be negative.
-            const usScoreContent = isHistoryCellEditing(idx, "us")
-              ? `<input id="history-edit-${idx}-us" type="number" class="w-full bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-left text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${usValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'us')" onblur="commitHistoryEdit(${idx}, 'us', this.value)" />`
-              : `<button type="button" class="history-edit-cell w-full text-left text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 rounded" onclick="startHistoryEdit(${idx}, 'us')" aria-label="Edit ${labelUsAttr} score for round ${idx + 1}">${usValue}</button>`;
-            const demScoreContent = isHistoryCellEditing(idx, "dem")
-              ? `<input id="history-edit-${idx}-dem" type="number" class="w-full bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-right text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${demValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'dem')" onblur="commitHistoryEdit(${idx}, 'dem', this.value)" />`
-              : `<button type="button" class="history-edit-cell w-full text-right text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 rounded" onclick="startHistoryEdit(${idx}, 'dem')" aria-label="Edit ${labelDemAttr} score for round ${idx + 1}">${demValue}</button>`;
+            const bid = renderHistoryField(round, idx, "bid", biddingTeamLabel);
+            const arrow = round.biddingTeam === "us" ? "←" : "→";
             return `
               <div class="history-columns">
-                <div class="text-left">${usScoreContent}</div>
-                <div class="text-center text-gray-600 dark:text-gray-400">${bidContent}</div>
-                <div class="text-right">${demScoreContent}</div>
+                <div class="text-left">${renderHistoryField(round, idx, "us", labelUs)}</div>
+                <div class="history-bid${round.biddingTeam === "us" ? "" : " history-bid--dem"}">
+                  <span aria-hidden="true">${arrow}</span>${bid}
+                </div>
+                <div class="text-right">${renderHistoryField(round, idx, "dem", labelDem)}</div>
               </div>`;
           }).join("")}
         </div>
       </div>
       ${showProbabilityButton ? `
         <div class="history-odds">
-          <button onclick="openProbabilityModal()"
-                  class="w-full p-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-b-xl">
-            <div class="flex items-center justify-between">
-              <span class="text-sm font-semibold text-gray-700 dark:text-gray-300">How was this probability reached?</span>
-              <svg class="w-4 h-4 text-gray-400 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-              </svg>
-            </div>
+          <button type="button" onclick="openProbabilityModal()">
+            <span>How was this probability reached?</span>
+            <svg class="ui-icon" aria-hidden="true"><use href="#dialog-icon-info"/></svg>
           </button>
         </div>
       ` : ''}
@@ -726,7 +735,7 @@ function renderGameOverOverlay() {
   if (!state.gameOver) return "";
   const isTie = state.winner !== "us" && state.winner !== "dem";
   const winnerLabel = state.winner === "us" ? (state.usTeamName || "Us") : (state.demTeamName || "Dem");
-  const headline = isTie ? "It's a Tie" : `${escapeHtmlValue(winnerLabel)} Wins!`;
+  const headline = isTie ? "It's a Tie" : escapeHtmlValue(winnerLabel);
   const totals = getCurrentTotals();
   const victoryMethodDisplay = escapeHtmlValue(state.victoryMethod || 'Game Ended');
   return `
@@ -734,7 +743,7 @@ function renderGameOverOverlay() {
   <div class="dialog-card dialog-card--gold">
     <div class="dialog-body">
       <span class="dialog-icon dialog-icon--lg" aria-hidden="true">${getDialogIconSvg("trophy")}</span>
-      <p id="gameOverTitle" class="dialog-eyebrow">Game Over</p>
+      <p id="gameOverTitle" class="dialog-eyebrow">Game Over${isTie ? "" : " · Winner"}</p>
       <h2 id="gameOverWinner" class="dialog-title dialog-title--xl">${headline}</h2>
       <p class="dialog-message">${victoryMethodDisplay}</p>
       <div id="finalScores">${buildHomeScoreLine(state.usTeamName || "Us", totals.us, state.demTeamName || "Dem", totals.dem)}</div>

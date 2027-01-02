@@ -470,6 +470,54 @@ test('a sheet rises clear of the phone keyboard and the page behind it stays put
   assert.doesNotThrow(() => run(undefined));
 });
 
+test('turning a card over hides the other side and withdraws its name and keyboard action', () => {
+  const ui = read('play/ui.js');
+  const css = read('play/style.css');
+  assert.match(css, /\.card\.down \.face, \.card:not\(\.down\) \.back \{ visibility: hidden;/);
+  const attrs = new Map();
+  const card = {
+    setAttribute(name, value) { attrs.set(name, String(value)); },
+    removeAttribute(name) { attrs.delete(name); },
+    get tabIndex() { return Number(attrs.get('tabindex') ?? -1); },
+    set tabIndex(value) { this.setAttribute('tabindex', value); },
+    closest() { return this.inert ? this : null; },
+  };
+  const c = E.cardId(0, 2);
+  const cards = [];
+  cards[c] = { el: card };
+  const actions = [];
+  const context = vm.createContext({
+    E, cards, G: { hands: [[c]] }, ui: { nestMode: true, bury: [] },
+    cardName: () => 'red 2', toggleBury: id => actions.push(['bury', id]),
+    tryPlay: (id, force) => actions.push(['play', id, force]),
+  });
+  vm.runInContext(ui.slice(ui.indexOf('  function activateCard('), ui.indexOf('  function build()')), context);
+  const show = state => context.describeCard(card, c, { op: 1, up: true, ...state });
+  show({ action: 'Bury ' });
+  assert.equal(attrs.get('aria-pressed'), 'false');
+  context.activateCard(c);
+  context.ui.bury.push(c);
+  show({ action: 'Bury ' });
+  assert.equal(attrs.get('aria-pressed'), 'true');
+  context.ui.nestMode = false;
+  show({ action: 'Play ' });
+  assert.equal(attrs.has('aria-pressed'), false);
+  assert.equal(attrs.get('role'), 'button');
+  assert.equal(attrs.get('aria-label'), 'Play red 2');
+  context.activateCard(c);
+  show({});
+  assert.equal(attrs.get('role'), 'img');
+  context.activateCard(c);
+  for (const state of [{ up: false }, { op: 0 }]) {
+    show(state);
+    assert.equal(card.inert, true);
+    assert.equal(attrs.has('aria-label'), false);
+    assert.equal(card.tabIndex, -1);
+    context.activateCard(c);
+  }
+  assert.deepEqual(actions, [['bury', c], ['play', c, true]]);
+});
+
 test('an active friend-table entry waits for a handoff before drawing a single-seat hand', () => {
   const ui = read('play/ui.js');
   const context = vm.createContext({ draws: 0, hidden: 0, F: {

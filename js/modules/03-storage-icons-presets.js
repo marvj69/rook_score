@@ -593,54 +593,40 @@ const Icons = { // SVG strings for icons to avoid multiple DOM elements
 
 // --- Bid Preset Logic ---
 function savePresetBids() { setLocalStorage(PRESET_BIDS_KEY, presetBids); }
+function renderPresetInput(bid, index) {
+  return `
+    <div class="preset-input-row">
+      <input class="sheet-input" type="number" inputmode="numeric" value="${bid}" min="5" max="360" step="5"
+        aria-label="Bid preset ${index + 1}" aria-describedby="presetHint" oninput="hidePresetError()" onchange="validatePresetInput(this)">
+      <button type="button" onclick="removePreset(this)" aria-label="Remove preset ${index + 1}" class="form-icon-btn">${Icons.Trash}</button>
+      <span class="preset-error hidden" aria-live="polite"></span>
+    </div>`;
+}
+
 function openPresetEditorModal() {
-  // No longer restrict to Pro Mode
-  const settingsModal = document.getElementById("settingsModal");
-  settingsModal?.classList.add("hidden");
-
-  const existingModal = document.getElementById("presetEditorModal");
-  if (existingModal) existingModal.remove();
   rememberModalFocus("presetEditorModal");
-
-  const modalHtml = `
-      <div id="presetEditorModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50 modal" role="dialog" aria-modal="true" aria-labelledby="presetEditorTitle" tabindex="-1">
-          <div class="bg-white w-full max-w-md rounded-xl shadow-lg dark:bg-gray-800 p-6 transform transition-all overflow-y-auto">
-              <div class="flex items-center justify-between mb-4">
-                  <h2 id="presetEditorTitle" class="text-2xl font-bold text-gray-800 dark:text-white">Edit Bid Presets</h2>
-                  <button type="button" onclick="closePresetEditorModal()" aria-label="Close bid presets" class="text-gray-500 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-full p-1">
-                      <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
-                  </button>
-              </div>
-              <p class="text-sm text-gray-600 dark:text-gray-300 mb-4">Customize quick bid buttons. Values must be multiples of 5.</p>
-              <div id="presetInputs" class="space-y-3 max-h-64 overflow-y-auto pr-2 mb-4">
-                  ${presetBids.filter(b => b !== "other").map((bid, index) => `
-                      <div class="flex items-center space-x-3 preset-input-row">
-                          <div class="flex-grow relative">
-                              <input type="number" value="${bid}" min="5" max="360" step="5" aria-label="Bid preset ${index + 1}" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white" data-index="${index}" oninput="hidePresetError()" onchange="validatePresetInput(this)">
-                              <div class="preset-error text-xs text-red-500 mt-1 hidden"></div>
-                          </div>
-                          <button type="button" onclick="removePreset(${index})" aria-label="Remove preset ${index + 1}" class="bg-gray-100 dark:bg-gray-700 text-red-600 dark:text-red-400 p-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors">${Icons.Trash}</button>
-                      </div>`).join('')}
-              </div>
-              <div class="flex gap-2 flex-wrap mb-6">
-                  <button type="button" onclick="addPreset()" class="flex items-center bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 px-4 py-2 rounded-lg font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors threed"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-1" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>Add Preset</button>
-              </div>
-              <div id="presetErrorMsg" class="text-red-500 text-sm mb-4 hidden"></div>
-              <div class="flex justify-end gap-3">
-                  <button type="button" onclick="closePresetEditorModal()" class="px-4 py-2 border border-gray-300 rounded-lg text-gray-700 dark:border-gray-600 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-gray-400 transition-colors threed">Cancel</button>
-                  <button type="button" onclick="savePresets()" class="px-4 py-2 bg-blue-600 text-white rounded-lg dark:bg-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors threed">Save Changes</button>
-              </div>
-          </div>
-      </div>`;
-  document.body.insertAdjacentHTML('beforeend', modalHtml);
-  const modalEl = document.getElementById("presetEditorModal");
-  if (modalEl) {
-    // Backdrop dismissal is the shared handler's (modalCloseHandlers): it also ignores a drag that began on a field.
-    const content = modalEl.querySelector(".bg-white, .dark\\:bg-gray-800");
-    if (content) content.addEventListener("click", (event) => event.stopPropagation());
-  }
-  activateModalEnvironment();
-  modalEl?.focus();
+  document.getElementById("settingsModal")?.classList.add("hidden");
+  document.getElementById("presetEditorModal")?.remove();
+  document.body.insertAdjacentHTML('beforeend', `
+    <div id="presetEditorModal" class="modal dialog-modal" role="dialog" aria-modal="true" aria-labelledby="presetEditorTitle" tabindex="-1">
+      <div class="dialog-card dialog-card--wide form-dialog">
+        <header class="form-header">
+          <h2 id="presetEditorTitle" class="dialog-title">Edit Bid Presets</h2>
+          <button type="button" onclick="closePresetEditorModal()" aria-label="Close bid presets" class="form-icon-btn">${Icons.Trash}</button>
+          <p id="presetHint" class="dialog-message">Use multiples of 5 from 5 to 180, or 360.</p>
+        </header>
+        <div id="presetInputs">${presetBids.filter(b => b !== "other").map(renderPresetInput).join("")}</div>
+        <button type="button" onclick="addPreset()" class="preset-add">
+          <svg class="ui-icon" aria-hidden="true"><use href="#ui-icon-plus"/></svg>Add Preset
+        </button>
+        <div id="presetErrorMsg" class="dialog-error hidden" role="alert"></div>
+        <div class="dialog-actions dialog-actions--divided">
+          <button type="button" onclick="closePresetEditorModal()" class="dialog-btn dialog-btn--secondary">Cancel</button>
+          <button type="button" onclick="savePresets()" class="dialog-btn dialog-btn--primary">Save Changes</button>
+        </div>
+      </div>
+    </div>`);
+  openModal("presetEditorModal");
 }
 // The "Fix errors before saving." line is about values the player is now editing.
 function hidePresetError() {
@@ -658,65 +644,55 @@ function closePresetEditorModal() {
 
 function validatePresetInput(inputEl) {
   const val = Number(inputEl.value);
-  const errDiv = inputEl.nextElementSibling;
+  const errDiv = inputEl.parentElement.querySelector('.preset-error');
   let msg = "";
-  if (isNaN(val)) msg = "Must be a number.";
-  else if (val <= 0) msg = "Must be > 0.";
-  else if (val % 5 !== 0) msg = "Must be div by 5.";
-  else if (val > 360) msg = "Cannot exceed 360.";
-  else if (val > 180 && val !== 360) msg = "Only 360 allowed above 180.";
+  if (!Number.isFinite(val) || val <= 0) msg = "Enter a bid.";
+  else if (val > 180 && val !== 360) msg = "Only 360 is allowed above 180.";
+  else if (val % 5 !== 0) msg = "Use a multiple of 5.";
+  inputEl.setAttribute("aria-invalid", String(Boolean(msg)));
   errDiv.textContent = msg;
   errDiv.classList.toggle("hidden", !msg);
   return !msg;
 }
 function addPreset() {
   const container = document.getElementById('presetInputs');
-  const newIdx = container.querySelectorAll('.preset-input-row').length;
-  container.insertAdjacentHTML('beforeend', `
-      <div class="flex items-center space-x-3 preset-input-row animate-fadeIn">
-          <div class="flex-grow relative">
-              <input type="number" value="120" min="5" max="360" step="5" aria-label="Bid preset ${newIdx + 1}" class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-gray-700 dark:border-gray-600 dark:text-white" data-index="${newIdx}" oninput="hidePresetError()" onchange="validatePresetInput(this)">
-              <div class="preset-error text-xs text-red-500 mt-1 hidden"></div>
-          </div>
-          <button type="button" onclick="removePreset(${newIdx})" aria-label="Remove preset ${newIdx + 1}" class="bg-gray-100 dark:bg-gray-700 text-red-600 dark:text-red-400 p-2 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 transition-colors">${Icons.Trash}</button>
-      </div>`);
-  container.scrollTop = container.scrollHeight;
+  hidePresetError();
+  container.insertAdjacentHTML('beforeend', renderPresetInput("", container.children.length));
+  container.lastElementChild.querySelector('input').focus();
 }
-function removePreset(index) {
-  const rows = document.querySelectorAll('#presetInputs .preset-input-row');
-  const errorMsgEl = document.getElementById('presetErrorMsg');
+function removePreset(button) {
+  const container = document.getElementById('presetInputs');
+  const rows = container.children;
   if (rows.length <= 1) {
-      errorMsgEl.textContent = 'Must have at least one preset.';
-      errorMsgEl.classList.remove('hidden');
-      setTimeout(() => errorMsgEl.classList.add('hidden'), 3000);
-      return;
+    const errorMsgEl = document.getElementById('presetErrorMsg');
+    errorMsgEl.textContent = 'Keep at least one preset.';
+    errorMsgEl.classList.remove('hidden');
+    return;
   }
-  const rowToRemove = Array.from(rows).find(r => r.querySelector('input[data-index]')?.dataset.index == index);
-  if (rowToRemove) {
-      rowToRemove.classList.add('animate-fadeOut');
-      setTimeout(() => {
-          rowToRemove.remove();
-          // Re-index remaining rows
-          document.querySelectorAll('#presetInputs .preset-input-row').forEach((r, i) => {
-              r.querySelector('input').dataset.index = i;
-              r.querySelector('input').setAttribute('aria-label', `Bid preset ${i + 1}`);
-              r.querySelector('button').setAttribute('onclick', `removePreset(${i})`);
-              r.querySelector('button').setAttribute('aria-label', `Remove preset ${i + 1}`);
-          });
-      }, 150);
-  }
+  hidePresetError();
+  const row = button.closest('.preset-input-row');
+  const next = row.nextElementSibling || row.previousElementSibling;
+  row.remove();
+  Array.from(rows).forEach((r, i) => {
+    r.querySelector('input').setAttribute('aria-label', `Bid preset ${i + 1}`);
+    r.querySelector('button').setAttribute('aria-label', `Remove preset ${i + 1}`);
+  });
+  next.querySelector('button').focus();
 }
 function savePresets() {
   const inputs = Array.from(document.querySelectorAll('#presetInputs input'));
   const errorMsgEl = document.getElementById('presetErrorMsg');
-  if (inputs.some(input => !validatePresetInput(input))) {
+  const invalid = inputs.filter(input => !validatePresetInput(input));
+  if (invalid.length) {
       errorMsgEl.textContent = 'Fix errors before saving.';
       errorMsgEl.classList.remove('hidden');
+      invalid[0].focus();
+      invalid[0].parentElement.scrollIntoView({ block: "nearest" });
       return;
   }
   const newPresetsNum = inputs.map(input => Number(input.value));
   if (new Set(newPresetsNum).size !== newPresetsNum.length) {
-      errorMsgEl.textContent = 'Duplicate values not allowed.';
+      errorMsgEl.textContent = 'Use each bid only once.';
       errorMsgEl.classList.remove('hidden');
       return;
   }

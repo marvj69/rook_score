@@ -15,22 +15,16 @@
   /* The keeper shares its two team colors here. Only the deck uses the four suit inks. */
   --primary-color: #4f8cff;
   --accent-color: #ff5c5c;
-  --primary-ink: #ffffff;
   --primary-text: #4f8cff;
-  --primary-ink-shadow: 0 2px 0 rgba(0, 0, 0, .2);
-  --accent-ink: #ffffff;
   --accent-text: #ff5c5c;
-  --accent-ink-shadow: 0 2px 0 rgba(0, 0, 0, .2);
 
   --app-background-color: #091f1c;
   --panel: #102925;
   --glass-layer: #ffffff09;
-  --glass-layer-strong: var(--panel);
   --glass-border-strong: #ffffff2a;
   --glass-border-soft: #ffffff15;
   --shadow-3d-sm: 0 2px 5px #00130f33;
   --shadow-3d-lg: 0 12px 36px #00130f60;
-  --shadow-3d-pressed: inset 0 2px 4px #00130f38;
 
   --text: #fff7e8;
   --text-strong: var(--text);
@@ -72,8 +66,8 @@
 }
 
 /* Which team an element belongs to. Everything team-colored reads these four. */
-.we { --team: var(--primary-color); --team-ink: var(--primary-ink); --team-text: var(--primary-text); --team-ink-shadow: var(--primary-ink-shadow); }
-.they { --team: var(--accent-color); --team-ink: var(--accent-ink); --team-text: var(--accent-text); --team-ink-shadow: var(--accent-ink-shadow); }
+.we { --team: var(--primary-color); --team-text: var(--primary-text); }
+.they { --team: var(--accent-color); --team-text: var(--accent-text); }
 
 *, *::before, *::after { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; margin: 0; }
@@ -210,8 +204,8 @@ h1, h2, h3, p { margin: 0; }
 .m-num.they { text-align: right; color: color-mix(in srgb, var(--accent-text) 70%, #fff); }
 .m-track { position: relative; height: 8px; border-radius: 4px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); }
 .m-track i { position: absolute; top: 0; bottom: 0; width: 0; border-radius: 4px; transition: width .5s var(--ease); }
-#m-fill-we { left: 0; background: var(--primary-color); box-shadow: 0 0 12px color-mix(in srgb, var(--primary-color) 60%, transparent); }
-#m-fill-they { right: 0; background: var(--accent-color); box-shadow: 0 0 12px color-mix(in srgb, var(--accent-color) 60%, transparent); }
+#m-fill-we { left: 0; background: var(--primary-color); box-shadow: inset 0 0 0 1px #ffffff52; }
+#m-fill-they { right: 0; background: var(--accent-color); box-shadow: inset 0 0 0 1px #ffffff52; }
 #m-tick { position: absolute; top: -5px; bottom: -5px; width: 4px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--app-background-color); transition: left .4s var(--ease); }
 
 /* ---------- Table ---------- */
@@ -401,7 +395,15 @@ h1, h2, h3, p { margin: 0; }
   perspective: 700px;
 }
 .card.static { position: relative; transition: none; will-change: auto; flex: none; }
-.card-in { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform calc(.4s * var(--pace)) var(--ease); }
+/* Explicitly switch the painted side when the card is edge-on. WebKit can
+   draw the back over an upright card despite backface-visibility. */
+.card-in {
+  --turn: calc(.4s * var(--pace));
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transition: transform var(--turn) ease-in-out;
+}
 .card.down .card-in { transform: rotateY(180deg); }
 .face, .back {
   position: absolute;
@@ -412,8 +414,9 @@ h1, h2, h3, p { margin: 0; }
   backface-visibility: hidden;
   box-shadow: 0 0 0 1px #031c184a, 0 calc(var(--u) * .22) 0 #00100e40, 0 calc(var(--u) * .5) var(--u) #02171159;
   overflow: hidden;
-  transition: box-shadow .15s, filter .2s;
+  transition: box-shadow .15s, filter .2s, visibility 0s calc(var(--turn) * .5);
 }
+.card.down .face, .card:not(.down) .back { visibility: hidden; }
 .back { transform: rotateY(180deg); }
 .back::before { content: ""; position: absolute; inset: calc(var(--u) * .45); border-radius: calc(var(--u) * .55); background: repeating-linear-gradient(45deg, #fff1 0 .6px, transparent .6px 4px),
     repeating-linear-gradient(-45deg, #fff1 0 .6px, transparent .6px 4px), #19433c; box-shadow: inset 0 0 0 1px #16403a, inset 0 0 0 2px #efd098aa; }
@@ -494,6 +497,12 @@ h1, h2, h3, p { margin: 0; }
 #app.has-trump .stripes i { background: var(--trump-c); }
 .s-bird .coin { bottom: calc(var(--u) * 1.85); }
 
+.card[role="button"]:focus-visible {
+  z-index: 500 !important;
+  border-radius: calc(var(--u) * .95);
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
 .card.dim .face { filter: brightness(.5) saturate(.5); }
 /* The lifted card is ringed in our color; the card that takes a trick is ringed in gold. */
 .card.armed .face { box-shadow: 0 0 0 2px #fff, 0 0 0 5px var(--primary-color), var(--shadow-3d-lg); }
@@ -580,6 +589,7 @@ h1, h2, h3, p { margin: 0; }
   touch-action: pan-x;
 }
 .ruler::-webkit-scrollbar { display: none; }
+.ruler:focus-visible { outline-offset: -2px; border-radius: 8px; }
 .ruler i { flex: none; width: 30px; height: 44px; scroll-snap-align: center; position: relative; font: 700 11px/1 var(--body); font-style: normal; color: var(--muted); text-align: center; padding-top: 28px; }
 .ruler i::before { content: ""; position: absolute; left: 50%; top: 0; width: 2px; height: 10px; margin-left: -1px; background: #799e94; opacity: .5; }
 .ruler i.ten::before { height: 18px; opacity: 1; }
@@ -674,9 +684,6 @@ h1, h2, h3, p { margin: 0; }
   -webkit-user-select: text;
   user-select: text;
 }
-.tone-success { --dialog-tone: var(--success); }
-.tone-gold { --dialog-tone: var(--gold); }
-.tone-danger { --dialog-tone: var(--danger); }
 .tone-danger.acts { --dialog-action: var(--danger-action); --dialog-on-action: #ffffff; }
 .sheet.center .panel {
   border: 1px solid var(--glass-border-strong);
@@ -771,7 +778,7 @@ h1, h2, h3, p { margin: 0; }
 .entry { display: block; margin-top: 12px; font: 700 14px/1.2 var(--body); color: var(--muted); }
 .entry input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border-radius: 14px; border: 1px solid #56736c; background: var(--field); color: var(--text); font: 700 18px/1 var(--body); -webkit-user-select: text; user-select: text; -webkit-appearance: none; appearance: none; }
 .entry input::placeholder { color: #96afa7; font-weight: 400; }
-.entry input:focus { outline: 3px solid var(--primary-color); outline-offset: 1px; }
+.entry input:focus { outline: 3px solid var(--gold); outline-offset: 1px; }
 .entry input.code { height: 66px; text-align: center; text-transform: uppercase; letter-spacing: .28em; padding-left: calc(14px + .28em); font: 900 32px/1 var(--display); }
 /* Who sits in a seat: a friend on a phone of their own, someone on this phone, or a bot. */
 .seat-set { margin-top: 14px; }
@@ -919,6 +926,7 @@ h1, h2, h3, p { margin: 0; }
   .bid-actions { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .card-in { --turn: 0s; }
   .hero .card, .stamp, .plus, .panel, .sheet, .bubble.new { animation-duration: .01s; animation-delay: 0s; }
   .seat.turn .tag::before { animation: none; background: var(--gold); }
 }

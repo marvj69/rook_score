@@ -1434,6 +1434,7 @@ test('History totals open a keyboard that has a minus key', () => {
     app.run(`updateState({ historyEdit: { idx: 1, field: '${field}' } })`);
     const input = app.run('renderHistoryCard()').match(new RegExp(`<input id="history-edit-1-${field}"[^>]*>`))[0];
     assert.match(input, /type="number"/);
+    assert.match(input, /aria-label="[^"]+ score for round 2"/);
     assert.doesNotMatch(input, /inputmode/);
   }
 });

@@ -426,10 +426,7 @@ function createBugReportId() {
 function setBugReportStatus(message, tone = "error") {
   const statusElement = document.getElementById("bugReportStatus");
   if (!statusElement) return;
-  const toneClasses = tone === "info"
-    ? "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300"
-    : "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300";
-  statusElement.className = `rounded-xl px-3 py-2.5 text-sm ${toneClasses}`;
+  statusElement.className = tone === "info" ? "dialog-status" : "dialog-status is-error";
   statusElement.textContent = message;
 }
 

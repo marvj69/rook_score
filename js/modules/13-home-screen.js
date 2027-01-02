@@ -377,11 +377,16 @@ function setOnboardingSlide(index, { scroll = true, smooth = true } = {}) {
     onboardingScrollTarget = animated ? nextIndex : null;
     if (animated) onboardingScrollTargetTimer = setTimeout(() => { onboardingScrollTarget = null; }, 800);
   }
+  // A slide can scroll vertically with large text. Keep the current one in
+  // the tab order and carry focus along when an arrow key changes slides.
+  const focusedSlide = slides.includes(document.activeElement);
   slides.forEach((slide, i) => {
     slide.classList.toggle("is-active", i === nextIndex);
-    slide.setAttribute("aria-hidden", String(i !== nextIndex));
+    slide.tabIndex = i === nextIndex ? 0 : -1;
     if ("inert" in slide) slide.inert = i !== nextIndex;
+    slide.setAttribute("aria-hidden", String(i !== nextIndex));
   });
+  if (focusedSlide) slides[nextIndex].focus({ preventScroll: true });
   document.querySelectorAll("#onboardingDots .onboarding__dot").forEach((dot, i) => {
     dot.classList.toggle("is-active", i === nextIndex);
     dot.setAttribute("aria-current", i === nextIndex ? "step" : "false");
