@@ -224,16 +224,6 @@ function getVoiceScoreAudioConstraints() {
   };
 }
 
-async function requestVoiceScoreMicrophonePermission() {
-  if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
-    throw new Error("Microphone access is not supported in this browser.");
-  }
-
-  const stream = await navigator.mediaDevices.getUserMedia(getVoiceScoreAudioConstraints());
-  stopVoiceScoreRecorderStream(stream);
-  return true;
-}
-
 function getVoiceScoreRecorderOptions(mimeType = "") {
   return {
     ...(mimeType ? { mimeType } : {}),
@@ -518,10 +508,6 @@ function getVoiceScoreAudioFilename(mimeType) {
 
 // input is recorded audio ({ audioBlob }) or, for testing, a text transcript.
 async function requestVoiceScoreActionPlan(input, options = {}) {
-  // A cached app may load this lazy bundle after an update.
-  if (getLocalStorage("localOnly:emberDisclosureV1", false) !== true) {
-    throw new Error("Review the voice and photo notice in Settings first.");
-  }
   const { context = getVoiceScoreAppContext(), signal } = options || {};
   const transcript = (typeof input === "string" ? input : String(input?.transcript || "")).trim();
   const audioBlob = typeof input?.audioBlob?.size === "number" ? input.audioBlob : null;
@@ -1600,7 +1586,6 @@ function endVoiceScoreHold(inputType, inputId = null) {
 
 function renderVoiceScoreControls() {
   if (!isExperimentalFeaturesEnabled()) return "";
-  if (!isVoiceExperimentalOnboardingComplete()) return "";
   const toneClass = voiceScoreStatusTone === "error"
     ? "text-red-200"
     : voiceScoreStatusTone === "success"
@@ -1774,7 +1759,6 @@ async function applyVoiceScorePlan(plan, context = null, confirmationButton = ge
 
 function startVoiceScoreEntry() {
   if (!isExperimentalFeaturesEnabled()) return false;
-  if (!isVoiceExperimentalOnboardingComplete()) return false;
   if (voiceScoreMode) return false;
   return startRecordedVoiceScoreEntry();
 }
@@ -1786,7 +1770,6 @@ if (typeof window !== "undefined") {
     startVoiceScoreEntry,
     stopVoiceScoreEntry,
     requestVoiceScoreActionPlan,
-    requestVoiceScoreMicrophonePermission,
     cancelVoiceScoreEntry,
     renderVoiceScoreControls,
   });

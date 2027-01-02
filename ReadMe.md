@@ -7,7 +7,7 @@
 ## ✨ Features
 
 *   **Effortless Scoring:** Intuitive interface for selecting bidding teams, bid amounts (preset or custom), and entering points.
-*   **Voice Score Entry:** Enable Experimental Features to complete the microphone-permission onboarding and show the large bottom-right microphone button, then hold it while speaking and release it to process the voice action. The mic stays available over open panels, confirmation dialogs, and the game-over screen, so you can answer "yes", close a panel, or start a rematch by voice.
+*   **Voice Score Entry:** Enable Experimental Features to show the large bottom-right microphone button, then hold it while speaking and release it to process the voice action. The mic stays available over open panels, confirmation dialogs, and the game-over screen, so you can answer "yes", close a panel, or start a rematch by voice.
 *   **Real-time Score Updates:** Team scores and round numbers update instantly.
 *   **Live Game Timer:** Times the game automatically, including hands played with the phone locked or the app closed. Any stretch of more than 30 minutes with no one using the app counts as a break and is left out, so saved game lengths reflect actual play.
 *   **Detailed Game History:** View a log of all rounds, including bids and running totals.
@@ -272,9 +272,9 @@ The in-app bug report endpoint sends through Resend. `BUG_REPORT_TO_EMAIL` defau
 
 Both AI endpoints call `meta/muse-ember-1.1` through OpenRouter. Voice uses minimal reasoning, up to 1,000 output tokens, and an 8-second provider timeout. Photo uses low reasoning, up to 2,500 output tokens, and a 12-second timeout. Each request makes one OpenRouter call with no app retry or alternate model. The browser normally sends 16 kHz mono WAV. Voice accepts at most 480 KiB of audio and 24,000 characters of game context. Photos are capped at 3 MiB.
 
-Experimental Features requires an updated device-local notice before use. Voice sends the recording and game context, including names and saved game summaries. The photo reader sends the selected image. The app does not persist media, transcripts or conversation history. The server uses the current transcript transiently for statistics lookups and strips it before returning the action. State changes such as scores and names are still saved. Repeat the complete request after a clarification. An open confirmation can still be answered by voice.
+Experimental Features shows a privacy note in Settings. Microphone access is requested when you first hold the mic. Photo scanning works independently. Voice sends the recording and game context, including names and saved game summaries. The photo reader sends the selected image. The app does not persist media, transcripts or conversation history. The server uses the current transcript transiently for statistics lookups and strips it before returning the action. State changes such as scores and names are still saved. Repeat the complete request after a clarification. An open confirmation can still be answered by voice.
 
-Requests set `provider.data_collection` to `deny`. Ember did not accept the separate zero-retention requirement. Providers may retain data. The API rejects older clients without the updated notice marker. The marker prevents outdated app versions from uploading under the previous notice and is not authentication.
+Requests set `provider.data_collection` to `deny`. Ember did not accept the separate zero-retention requirement. Providers may retain data. The API rejects clients without the Ember version header to prevent older apps that promised zero retention from uploading.
 
 The voice LLM uses a fixed, server-validated catalog of 29 safe app actions, defined once in `js/modules/09-voice-tools.js`. The Vercel planner builds its schema and prompt from that file, and the browser uses it to whitelist, execute, and sanitize the same actions. To add a tool, add it to the registry, describe it in `VOICE_TOOL_DESCRIPTIONS` in `api/voice-score-command.js`, and give it a handler in `VOICE_SCORE_ACTION_HANDLERS`; tests fail if the three disagree.
 

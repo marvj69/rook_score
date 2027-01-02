@@ -429,7 +429,7 @@ function finishOnboarding(outcome = "completed") {
   overlay.classList.add("hidden");
   document.body.classList.remove("onboarding-open");
   emitRookEvent(`onboarding_${outcome}`, { step: onboardingSlideIndex + 1 });
-  // A panel can open over the walkthrough (the voice consent dialog does): it, not Home, is what is live then.
+  // A panel opened over the walkthrough takes focus until it closes.
   const panelOpen = document.body.classList.contains("modal-open");
   if (homeScreenOpen) {
     const home = document.getElementById("homeScreen");

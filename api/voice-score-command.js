@@ -656,7 +656,7 @@ async function fetchOpenRouterPlan(payload, apiKey, timeoutMs = OPENROUTER_ATTEM
         // JSON, while normalizePlan enforces the server-owned action allowlist.
         response_format: { type: "json_object" },
         // Exclude providers that collect inputs for training. This does not
-        // guarantee zero retention. The client discloses that before upload.
+        // guarantee zero retention. Settings explains this.
         provider: { data_collection: "deny", require_parameters: true },
       }),
       signal: controller.signal,
@@ -748,7 +748,7 @@ module.exports = async function handler(request, response) {
 
     // Old cached clients promised zero retention and must refresh first.
     if (request.headers?.["x-rook-ai"] !== "ember-v1") {
-      return response.status(409).json({ error: "Update Rook Score and review the new AI notice in Settings." });
+      return response.status(409).json({ error: "Refresh Rook Score to use the updated AI tools." });
     }
     rateLimiter.enforce(request, response);
     const bodyBuffer = await readRequestBody(request);

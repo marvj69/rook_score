@@ -546,7 +546,7 @@ for (const bundled of [false, true]) {
   // Every panel the shared Escape / backdrop handlers know starts hidden, as in the real page.
   const MODAL_IDS = ['noticeModal', 'confirmationModal', 'savedGamesModal', 'viewSavedGameModal', 'aboutModal', 'bugReportModal', 'versionInfoModal',
     'statisticsModal', 'entityStatisticsModal', 'teamSelectionModal', 'resumeGameModal', 'settingsModal', 'themeModal', 'presetEditorModal', 'tableTalkModal',
-    'probabilityModal', 'dealerOrderModal', 'dealerPairSelectionModal', 'zeroPointsModal', 'rematchDealerModal', 'voiceExperimentalOnboardingModal', 'deleteGameDataModal',
+    'probabilityModal', 'dealerOrderModal', 'dealerPairSelectionModal', 'zeroPointsModal', 'rematchDealerModal', 'deleteGameDataModal',
     'accountGamesModal'];
   function startedApp({ onboarded = true } = {}) {
     const app = createRuntime(bundled);
@@ -781,11 +781,11 @@ for (const bundled of [false, true]) {
     assert.equal(app.document.body.classList.contains('onboarding-open'), true);
     let focusedHome = false;
     el('homeNewGameBtn').focus = () => { focusedHome = true; };
-    app.document.body.classList.add('modal-open'); // the voice consent dialog opens over the walkthrough
-    el('voiceExperimentalOnboardingModal').classList.remove('hidden');
+    app.document.body.classList.add('modal-open'); // the About dialog opens over the walkthrough
+    el('aboutModal').classList.remove('hidden');
 
     assert.equal(keydown('Escape').defaultPrevented, true);
-    assert.equal(isOpen('voiceExperimentalOnboardingModal'), false, 'Escape closes the dialog on top');
+    assert.equal(isOpen('aboutModal'), false, 'Escape closes the dialog on top');
     assert.equal(app.document.body.classList.contains('onboarding-open'), true, 'and leaves the walkthrough running');
 
     // Finishing the walkthrough while a panel is still open must not hand Home the keys or the focus.

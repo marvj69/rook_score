@@ -56,10 +56,6 @@ function isExperimentalFeaturesEnabled() {
   return Boolean(getLocalStorage(EXPERIMENTAL_FEATURES_KEY, false));
 }
 
-function isVoiceExperimentalOnboardingComplete() {
-  return getLocalStorage(VOICE_EXPERIMENTAL_ONBOARDING_KEY, false) === true;
-}
-
 // Whether the voice runtime was last told to run, so it is only started or stopped when that changes.
 let experimentalRuntimeEnabled = null;
 
@@ -71,12 +67,8 @@ function updateExperimentalFeaturesUI(isEnabled) {
   }
   document.getElementById("voiceSettingsContainer")?.classList.toggle("hidden", !isEnabled);
   document.getElementById("voicePrivacyNote")?.classList.toggle("hidden", !isEnabled);
-  // The microphone follows the setting however it changed: the toggle, or a cloud merge that
-  // rewrote it (loadSettings lands here). Before, a merged "off" left a dead mic on screen and a
-  // merged "on" showed no mic until the next launch. It only runs once the voice walkthrough is
-  // done (the runtime refuses to start before), so a setting that was already on at launch must not
-  // count as started: finishing the walkthrough is what starts it.
-  const runtimeShouldRun = Boolean(isEnabled) && isVoiceExperimentalOnboardingComplete();
+  // Loading the controls never opens the microphone. Recording starts on a hold.
+  const runtimeShouldRun = Boolean(isEnabled);
   if (experimentalRuntimeEnabled !== runtimeShouldRun) {
     experimentalRuntimeEnabled = runtimeShouldRun;
     if (runtimeShouldRun) initializeVoiceScoreModuleWhenEnabled();
@@ -111,99 +103,8 @@ function setExperimentalFeaturesEnabled(isEnabled) {
   return isEnabled;
 }
 
-// Each request for microphone access gets a number. Cancelling or switching off while the browser's
-// permission prompt is still open retires it, so a "yes" that arrives later cannot turn the feature on.
-let experimentalPermissionRequestId = 0;
-
-function setVoiceExperimentalOnboardingError(message = "") {
-  const errorElement = document.getElementById("voiceExperimentalOnboardingError");
-  if (!errorElement) return;
-  errorElement.textContent = message;
-  errorElement.classList.toggle("hidden", !message);
-}
-
-function openVoiceExperimentalOnboarding() {
-  setVoiceExperimentalOnboardingError("");
-  openModal("voiceExperimentalOnboardingModal");
-}
-
-function cancelVoiceExperimentalOnboarding() {
-  experimentalPermissionRequestId += 1;
-  closeModal("voiceExperimentalOnboardingModal");
-  setExperimentalFeaturesEnabled(false);
-}
-
-async function continueVoiceExperimentalOnboarding() {
-  const requestId = ++experimentalPermissionRequestId;
-  const continueButton = document.getElementById("voiceExperimentalOnboardingContinue");
-  if (continueButton) continueButton.disabled = true;
-  setVoiceExperimentalOnboardingError("");
-
-  try {
-    await requestLazyVoiceScoreMicrophonePermission();
-    if (requestId !== experimentalPermissionRequestId) return false; // Cancelled while the browser was asking
-    setLocalStorage(VOICE_EXPERIMENTAL_ONBOARDING_KEY, true);
-    closeModal("voiceExperimentalOnboardingModal");
-    setExperimentalFeaturesEnabled(true);
-    return true;
-  } catch (error) {
-    if (requestId !== experimentalPermissionRequestId) return false;
-    setExperimentalFeaturesEnabled(false);
-    const permissionDenied = error?.name === "NotAllowedError" || error?.name === "SecurityError";
-    setVoiceExperimentalOnboardingError(
-      permissionDenied
-        ? "Microphone permission was not granted. Allow it in your browser settings, then try again."
-        : (error?.message || "Microphone access could not be started."),
-    );
-    return false;
-  } finally {
-    if (continueButton) continueButton.disabled = false;
-  }
-}
-
-async function enableExperimentalFeaturesWithMicrophone(checkbox) {
-  const requestId = ++experimentalPermissionRequestId;
-  if (checkbox) checkbox.disabled = true;
-  try {
-    await requestLazyVoiceScoreMicrophonePermission();
-    if (requestId !== experimentalPermissionRequestId) return false; // Switched off while the browser was asking
-    setExperimentalFeaturesEnabled(true);
-    return true;
-  } catch (error) {
-    if (requestId !== experimentalPermissionRequestId) return false;
-    setExperimentalFeaturesEnabled(false);
-    const message = error?.name === "NotAllowedError" || error?.name === "SecurityError"
-      ? "Microphone permission is required for Experimental Features"
-      : (error?.message || "Microphone access is unavailable");
-    showWarningToast(message);
-    return false;
-  } finally {
-    if (checkbox) checkbox.disabled = false;
-  }
-}
-
 function toggleExperimentalFeatures(checkbox) {
-  const isEnabled = Boolean(checkbox?.checked);
-  if (!isEnabled) {
-    experimentalPermissionRequestId += 1;
-    return setExperimentalFeaturesEnabled(false);
-  }
-
-  if (!isVoiceExperimentalOnboardingComplete()) {
-    openVoiceExperimentalOnboarding();
-    return false;
-  }
-
-  enableExperimentalFeaturesWithMicrophone(checkbox);
-  return true;
-}
-
-function maybePromptForVoiceExperimentalOnboarding() {
-  if (isExperimentalFeaturesEnabled() && !isVoiceExperimentalOnboardingComplete()) {
-    openVoiceExperimentalOnboarding();
-    return true;
-  }
-  return false;
+  return setExperimentalFeaturesEnabled(Boolean(checkbox?.checked));
 }
 
 // Shows the points field only for the "set number of points" penalty. Display

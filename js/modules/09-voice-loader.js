@@ -61,9 +61,7 @@ function loadVoiceScoreModule() {
 
 function initializeVoiceScoreModuleWhenEnabled() {
   if (typeof isExperimentalFeaturesEnabled !== "function"
-      || !isExperimentalFeaturesEnabled()
-      || (typeof isVoiceExperimentalOnboardingComplete === "function"
-        && !isVoiceExperimentalOnboardingComplete())) {
+      || !isExperimentalFeaturesEnabled()) {
     return Promise.resolve(null);
   }
 
@@ -107,8 +105,4 @@ function stopLoadedVoiceScoreEntry(...args) {
 
 function requestLazyVoiceScoreActionPlan(...args) {
   return invokeLazyVoiceScoreRuntime("requestVoiceScoreActionPlan", ...args);
-}
-
-function requestLazyVoiceScoreMicrophonePermission(...args) {
-  return invokeLazyVoiceScoreRuntime("requestVoiceScoreMicrophonePermission", ...args);
 }
