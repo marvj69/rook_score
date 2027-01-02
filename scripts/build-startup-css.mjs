@@ -11,19 +11,20 @@ const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const utilities = await readFile(join(rootDir, "css/tailwind.css"), "utf8");
 const source = postcss.parse(await readFile(join(rootDir, "css/app.min.css"), "utf8"));
 const sharedSelectors = new Set([
-  ":root", "html", "body", "body.liquid-glass", "body.liquid-glass::before",
-  "body.liquid-glass::after", "body.ios-standalone-safe-area-fallback", ".ui-icon",
+  ":root", "html", "body", "body.liquid-glass", "body.ios-standalone-safe-area-fallback", ".ui-icon",
   "body.liquid-glass button", "body.liquid-glass button:active",
 ]);
+// First run can show the walkthrough over Home. Keep both styled even when
+// the full sheet fails or the browser is still switching it out of print mode.
 function pick(node) {
   if (node.type === "rule") {
     const selectors = node.selectors || [];
-    return selectors.some(selector => sharedSelectors.has(selector.replace(/::?(before|after)\b/g, "::$1")) || /\.(home[-\w]|app-boot)/.test(selector))
+    return selectors.some(selector => sharedSelectors.has(selector.replace(/::?(before|after)\b/g, "::$1")) || /[.#](home[-\w]|app-boot|onboarding|ob-)/.test(selector))
       ? node.clone() : null;
   }
   if (node.type === "atrule" && node.nodes) {
     if (/keyframes$/i.test(node.name)) {
-      return /^(blobFloat|blobFloatReverse|cardPopIn|homeFanIn)$/.test(node.params) ? node.clone() : null;
+      return /^(homeFanIn)$/.test(node.params) ? node.clone() : null;
     }
     const children = node.nodes.map(pick).filter(Boolean);
     if (children.length) return node.clone({ nodes: children });

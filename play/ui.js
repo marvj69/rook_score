@@ -71,11 +71,13 @@
   let byName = false;
   const verb = (p, you, they) => (p === 0 && !byName ? you : they);
 
+  // One silhouette stays legible both on the face and in the small corner index.
   const BIRD_SVG =
-    '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="currentColor">' +
-    '<path d="M31 68 5 88l34-7z"/><circle cx="48" cy="57" r="24"/><circle cx="68" cy="33" r="14"/><path d="M80 27l18 8-18 7z"/></g>' +
-    '<circle class="bird-eye" cx="71" cy="30" r="3.2"/><path class="bird-wing" d="M31 53q15 20 35 5"/>' +
-    '<path class="bird-leg" d="M42 80v14m12-14v14M36 94h10m2 0h10"/></svg>';
+    '<svg viewBox="0 0 120 110" aria-hidden="true">' +
+    '<g class="bird-sun" fill="none" stroke="#b28442"><circle cx="59" cy="55" r="48"/><circle cx="59" cy="55" r="38" stroke-dasharray="1 3" stroke-width="16"/></g>' +
+    '<path fill="currentColor" d="M3 99 26 70Q34 46 62 33L69 22Q74 11 87 15L95 20Q108 22 115 30L93 29 91 34Q96 48 90 63 83 82 60 81L46 78 11 101l4-7ZM51 76l1 14 9 6H51l-5-5 2-15m19 2 4 12 9 5H69l-6-5-3-11M26 96l71-3-5 4-60 2Z"/>' +
+    '<circle class="bird-eye" cx="85" cy="23" r="2.8"/>' +
+    '<path class="bird-wing" d="M73 27q3-6 9-7M74 36l11 8M71 42l13 9M71 49l11 8M66 38Q51 38 37 57m33-13Q56 39 25 78m42-28L32 81m35-24L48 72m21-9-10 9"/></svg>';
 
   const prefs = Object.assign({ fast: false, confirm: true, sound: true }, store.get(KEY_PREFS) || {});
   const reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -285,10 +287,48 @@
     return e;
   };
 
+  // The pointer handler works on the geometry of overlapping cards. Keyboard
+  // and assistive clicks address the same cards directly, including the tray.
+  function activateCard(c) {
+    const e = cards[c].el;
+    if (e.tabIndex !== 0 || e.closest('[inert]') || !G || !G.hands[0].includes(c)) return;
+    if (ui.nestMode) toggleBury(c);
+    else tryPlay(c, true);
+  }
+
+  function describeCard(e, c, t) {
+    if (!t.up || !t.op) {
+      e.inert = true;
+      e.removeAttribute('aria-label');
+      e.removeAttribute('tabindex');
+      e.removeAttribute('role');
+      e.removeAttribute('aria-pressed');
+      return;
+    }
+    e.inert = false;
+    const points = E.pointsOf(c);
+    const label = cardName(c) + (points ? ', ' + points + ' points' : '');
+    e.setAttribute('aria-label', (t.action || '') + label);
+    e.setAttribute('role', t.action ? 'button' : 'img');
+    if (t.action) e.tabIndex = 0;
+    else e.removeAttribute('tabindex');
+    if (t.action && ui.nestMode) e.setAttribute('aria-pressed', ui.bury.includes(c));
+    else e.removeAttribute('aria-pressed');
+  }
+
   function build() {
     const layer = $('#cards');
     for (let c = 0; c <= E.BIRD; c++) {
       const e = makeCard(c, 'down');
+      e.inert = true;
+      e.addEventListener('click', event => {
+        if (event.detail === 0) activateCard(c);
+      });
+      e.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        if (!event.repeat) activateCard(c);
+      });
       layer.appendChild(e);
       cards.push({ el: e, base: e.className.replace(' down', ''), key: '' });
     }
@@ -459,14 +499,17 @@
       mine.forEach((c, i) => {
         const b = ui.bury.indexOf(c);
         const fresh = G.nestOrig.indexOf(c) >= 0 ? ' fresh' : '';
+        const can = b >= 0
+          ? !plan.locked.includes(c)
+          : plan.pool.includes(c) && !(plan.forced && ui.trump < 0);
         if (b >= 0) {
           const s = L.tray[b];
           T[c] = { x: s.x, y: s.y, rot: 0, sc: s.sc, z: 60 + b, up: true, op: 1, cls: fresh + (ui.shake === c ? ' shake' : '') };
         } else {
           const s = slots[i];
-          const can = plan.pool.indexOf(c) >= 0 && !(plan.forced && ui.trump < 0);
           T[c] = { x: s.x, y: s.y, rot: 0, sc: s.sc, z: 100 + i, up: true, op: 1, cls: (can ? '' : 'locked') + fresh + (ui.shake === c ? ' shake' : '') };
         }
+        if (can) T[c].action = 'Bury ';
       });
     } else {
       const slots = handSlots(mine.length);
@@ -478,13 +521,13 @@
         const s = slots[i];
         let y = s.y;
         let cls = '';
-        if (legal) {
-          if (legal.indexOf(c) >= 0) y -= 8;
-          else cls = 'dim';
-        }
+        const can = legal && legal.includes(c);
+        if (can) y -= 8;
+        else if (legal) cls = 'dim';
         if (ui.armed === c) { y -= 22; cls += ' armed'; }
         if (ui.shake === c) cls += ' shake';
         T[c] = { x: s.x, y, rot: s.rot, sc: 1, z: 100 + i, up, op: 1, cls };
+        if (up && can) T[c].action = 'Play ';
       });
     }
 
@@ -521,12 +564,13 @@
   function apply(c, t, animate) {
     const o = cards[c];
     const e = o.el;
-    const key = t.x.toFixed(1) + '|' + t.y.toFixed(1) + '|' + t.rot + '|' + t.sc.toFixed(3) + '|' + t.z + '|' + t.up + '|' + t.op + '|' + t.cls;
+    const key = t.x.toFixed(1) + '|' + t.y.toFixed(1) + '|' + t.rot + '|' + t.sc.toFixed(3) + '|' + t.z + '|' + t.up + '|' + t.op + '|' + t.cls + '|' + (t.action || '');
     if (key === o.key) return;
     o.key = key;
+    describeCard(e, c, t);
     if (!animate) {
       e.style.transition = 'none';
-      e.firstChild.style.transition = 'none';
+      e.firstChild.style.setProperty('--turn', '0s');
     }
     e.style.transform = 'translate3d(' + (t.x - L.cw / 2).toFixed(1) + 'px,' + (t.y - L.ch / 2).toFixed(1) + 'px,0) rotate(' + t.rot + 'deg) scale(' + t.sc.toFixed(3) + ')';
     e.style.zIndex = t.z;
@@ -535,7 +579,7 @@
     if (!animate) {
       void e.offsetWidth;
       e.style.transition = '';
-      e.firstChild.style.transition = '';
+      e.firstChild.style.removeProperty('--turn');
     }
   }
 
@@ -676,8 +720,11 @@
   /* ---------- Sheets ---------- */
 
   // Whatever a sheet or the opening screen covers is taken out of reach of the keyboard and of screen readers.
+  let sheetId = 0;
   function syncInert() {
-    const sheet = !!document.querySelector('.sheet');
+    const sheets = app.querySelectorAll('.sheet');
+    const sheet = sheets.length > 0;
+    sheets.forEach((s, i) => { s.inert = i !== sheets.length - 1; });
     const home = !$('#home').classList.contains('away');
     app.classList.toggle('at-home', home);
     app.classList.toggle('sheeted', sheet);
@@ -689,11 +736,31 @@
   function openSheet(html, opts) {
     const o = opts || {};
     const s = h('div', 'sheet' + (o.center ? ' center' : '') + (o.cover ? ' cover' : ''), '<div class="panel' + (o.tone ? ' tone-' + o.tone : '') + '" role="dialog" aria-modal="true">' + html + '</div>');
+    const panel = $('.panel', s);
+    const heading = $('h2', panel);
+    if (heading) {
+      heading.id = heading.id || 'play-title-' + (++sheetId);
+      panel.setAttribute('aria-labelledby', heading.id);
+    } else panel.setAttribute('aria-label', 'Table seats');
+    const opener = document.activeElement;
     const close = () => {
+      const restore = s.contains(document.activeElement);
       s.remove();
       syncInert();
+      if (restore && opener && opener.isConnected && !opener.closest('[inert]')) opener.focus({ preventScroll: true });
       if (o.onClose) o.onClose();
     };
+    s.addEventListener('keydown', event => {
+      if (event.key !== 'Tab') return;
+      const controls = Array.from(panel.querySelectorAll('button:enabled, input:enabled, a[href], [tabindex="0"]'))
+        .filter(el => el.getClientRects().length && !el.closest('[inert]'));
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (!first || (event.shiftKey ? event.target === first : event.target === last)) {
+        event.preventDefault();
+        if (first) (event.shiftKey ? last : first).focus();
+      }
+    });
     s.addEventListener('click', e => {
       if (e.target === s && !o.sticky) close();
       const t = e.target.closest('[data-close]');
@@ -947,13 +1014,14 @@
   function setBid(v, scroll) {
     v = clamp(v, bp.min, 180);
     bp.value = v;
+    const r = $('#bid-ruler');
+    r.setAttribute('aria-valuenow', v);
     $('#bid-value').textContent = v;
     $('#bid-go').textContent = 'Bid ' + v;
     $('#bid-minus').disabled = v <= bp.min;
     $('#bid-plus').disabled = v >= 180;
     if (scroll) {
       bp.auto = true;
-      const r = $('#bid-ruler');
       const left = ((v - bp.min) / 5) * TICK;
       if (r.scrollTo) r.scrollTo({ left, behavior: reduced ? 'auto' : 'smooth' });
       else r.scrollLeft = left;
@@ -971,7 +1039,8 @@
     else info.textContent = NAMES[G.highBidder] + (G.highBidder === 2 ? ', your partner,' : '') + ' has the bid at ' + G.high + '.';
     const r = $('#bid-ruler');
     r.innerHTML = '';
-    bp.min = o.min;
+    bp.min = Math.min(o.min, o.max);
+    r.setAttribute('aria-valuemin', bp.min);
     if (o.canBid) for (let v = o.min; v <= 180; v += 5) r.appendChild(h('i', v % 10 === 0 ? 'ten' : '', v % 10 === 0 ? String(v) : ''));
     r.scrollLeft = 0;
     $('.bid-row').style.visibility = o.canBid ? '' : 'hidden';
@@ -1501,6 +1570,7 @@
       o.key = '';
       o.el.style.transition = 'none';
       o.el.style.opacity = 0;
+      o.el.inert = true;
       void o.el.offsetWidth;
       o.el.style.transition = '';
     }
@@ -2149,6 +2219,7 @@
   }
 
   function onKey(e) {
+    if (e.defaultPrevented) return;
     if (e.key === 'Escape') {
       const s = document.querySelector('.sheet:last-of-type');
       if (s && $('[data-close]', s)) $('[data-close]', s).click();
@@ -2162,6 +2233,7 @@
       const n = order.length;
       const j = i < 0 ? (e.key === 'ArrowRight' ? 0 : n - 1) : (i + (e.key === 'ArrowRight' ? 1 : n - 1)) % n;
       ui.armed = order[j];
+      if (e.target.closest('#cards')) cards[ui.armed].el.focus({ preventScroll: true });
       setHint('Press Enter to play ' + cardName(ui.armed) + '.');
       place(true);
       e.preventDefault();
@@ -2207,10 +2279,25 @@
       }
     }, { passive: true });
     ruler.addEventListener('keydown', e => {
-      if (e.key === 'ArrowRight') { setBid(bp.value + 5, true); e.preventDefault(); }
-      if (e.key === 'ArrowLeft') { setBid(bp.value - 5, true); e.preventDefault(); }
+      if (e.key === 'Home') setBid(bp.min, true);
+      else if (e.key === 'End') setBid(E.MAX_BID, true);
+      else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') setBid(bp.value + 5, true);
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') setBid(bp.value - 5, true);
+      else return;
+      e.preventDefault();
     });
-    document.querySelectorAll('.trump-opt').forEach(b => b.addEventListener('click', () => pickTrump(Number(b.dataset.suit))));
+    const options = Array.from(document.querySelectorAll('.trump-opt'));
+    options.forEach((b, i) => {
+      b.addEventListener('click', () => pickTrump(Number(b.dataset.suit)));
+      b.addEventListener('keydown', e => {
+        const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+        if (!direction) return;
+        e.preventDefault();
+        const next = options[(i + direction + options.length) % options.length];
+        next.focus();
+        next.click();
+      });
+    });
     $('#btn-bury').addEventListener('click', () => {
       if (pending && ui.nestMode && E.discardLegal(G.hands[0], ui.trump, ui.bury)) pending.resolve({ trump: ui.trump, discards: ui.bury.slice() });
     });

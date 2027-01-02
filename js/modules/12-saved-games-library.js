@@ -88,6 +88,17 @@ function getLibrarySearchText(game) {
   return meta.searchText;
 }
 
+function handleLibraryTabKey(event) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const freezer = event.key === "End" || (event.key !== "Home" && event.target.id === "completedGamesTab");
+  const id = freezer ? "freezerGamesTab" : "completedGamesTab";
+  if (id !== event.target.id) {
+    switchGamesTab(freezer ? "freezer" : "completed");
+    document.getElementById(id)?.focus();
+  }
+}
+
 function switchGamesTab(tabType) {
   const isFreezer = tabType === 'freezer';
   const tabs = { completed: document.getElementById('completedGamesTab'), freezer: document.getElementById('freezerGamesTab') };
@@ -95,7 +106,7 @@ function switchGamesTab(tabType) {
     if (!tab) return;
     const active = (key === 'freezer') === isFreezer;
     tab.setAttribute('aria-selected', String(active));
-    tab.setAttribute('aria-pressed', String(active));
+    tab.tabIndex = active ? 0 : -1;
   });
   tabs.completed?.closest('.library-segmented')?.setAttribute('data-active', isFreezer ? 'freezer' : 'completed');
   document.getElementById('completedGamesSection')?.classList.toggle('hidden', isFreezer);
@@ -412,7 +423,7 @@ function buildLibraryTeamRow(side, name, score, { lead = false, trophy = false, 
     <div class="${classes.join(' ')}">
       <span class="game-card__dot" aria-hidden="true"></span>
       <span class="game-card__name">${escapeHtmlValue(name)}</span>
-      ${trophy ? `<span class="game-card__trophy" aria-label="Winner">${LIBRARY_ICONS.trophy}</span>` : ''}
+      ${trophy ? `<span class="game-card__trophy" role="img" aria-label="Winner">${LIBRARY_ICONS.trophy}</span>` : ''}
       <span class="game-card__score">${escapeHtmlValue(String(score))}</span>
     </div>`;
 }

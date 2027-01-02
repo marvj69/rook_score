@@ -101,7 +101,7 @@ function enforceDarkMode() {
     root.classList.add("dark");
   }
   const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute("content", "#161b3d");
+  if (metaTheme) metaTheme.setAttribute("content", "#091f1c");
   // Remove legacy flag so we're not tempted to read it elsewhere.
   if (readLocalStorageItem("darkModeEnabled") !== null) removeLocalStorageKey("darkModeEnabled", { sync: false });
 }
@@ -381,11 +381,8 @@ function updatePreview() {
   const colors = { us: document.getElementById('usColorPicker')?.value, dem: document.getElementById('demColorPicker')?.value };
   if (!modal || !colors.us || !colors.dem) return;
   for (const team of ['us', 'dem']) {
-    modal.style.setProperty(`--preview-${team}`, colors[team]);
-    const previewInk = (getTeamColorTokens(colors[team]) || { ink: TEAM_INK_LIGHT }).ink;
     modal.querySelectorAll(`[data-theme-team="${team}"]`).forEach(el => {
       el.style.setProperty('--team', colors[team]);
-      el.style.setProperty('--team-ink', previewInk);
     });
     document.getElementById(`${team}ColorHex`).textContent = colors[team].toUpperCase();
   }

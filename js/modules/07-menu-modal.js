@@ -229,6 +229,7 @@ let resetMenuGesture = () => {};
 function setMenuOpenState(isOpen) {
   const menu = document.getElementById("menu");
   if (!menu) return false;
+  if (isOpen && visibleGameOver()) return false;
   // A button, sign-in action, or lifecycle event supersedes any unfinished swipe.
   // Its inline transform must never override the drawer's intended open state.
   resetMenuGesture();
@@ -284,7 +285,9 @@ function rememberModalFocus(modalId) {
 // under another panel, put focus on something live. Left on the page body, the next Tab would walk out of the app.
 function focusAfterPanelClosed() {
   const live = Array.from(document.querySelectorAll(".modal")).filter(modal => !modal.classList.contains("hidden") && !modal.inert);
-  const fallback = live[live.length - 1] || document.getElementById(isHomeScreenOpen() ? "homeNewGameBtn" : "hamburgerIcon");
+  const fallback = live[live.length - 1] || (isHomeScreenOpen()
+    ? document.getElementById("homeNewGameBtn")
+    : visibleGameOver()?.querySelector?.("button") || document.getElementById("hamburgerIcon"));
   if (fallback && typeof fallback.focus === "function") fallback.focus({ preventScroll: true });
 }
 

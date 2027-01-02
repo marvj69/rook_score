@@ -120,7 +120,7 @@ const {
   closeScoreKeypad,
   captureScoreKeypadFocus,
   restoreScoreKeypadFocus,
-  handleScoreKeypadKeydown,
+  handleScoreDialogKeydown,
   renderScoreInputCard,
   handleUndo,
   handleRedo,
@@ -5346,13 +5346,13 @@ test('Tab and Shift+Tab wrap within the score keypad without intercepting other 
     let prevented = 0;
     const event = { key: 'Tab', currentTarget: live.sheet, preventDefault() { prevented += 1; } };
     live.buttons.at(-1).focus();
-    handleScoreKeypadKeydown(event);
+    handleScoreDialogKeydown(event);
     assert.equal(document.activeElement, live.buttons[0]);
-    handleScoreKeypadKeydown({ ...event, shiftKey: true });
+    handleScoreDialogKeydown({ ...event, shiftKey: true });
     assert.equal(document.activeElement, live.buttons.at(-1));
     live.buttons[1].focus();
-    handleScoreKeypadKeydown(event);
-    handleScoreKeypadKeydown({ ...event, key: 'Enter' });
+    handleScoreDialogKeydown(event);
+    handleScoreDialogKeydown({ ...event, key: 'Enter' });
     assert.equal(prevented, 2, 'ordinary tabbing and button activation remain native');
   } finally {
     live.restore();
@@ -5507,23 +5507,16 @@ test('liquid glass cards do not globally replay entrance animations', () => {
   assert.match(css, /\.animate-card-pop\s*\{/);
 });
 
-test('liquid glass only animates blurred viewport layers on large fine-pointer screens', () => {
+test('Home and onboarding paint with local type and a stationary backdrop before the app stylesheet arrives', () => {
   const css = readFileSync(path.join(repoRoot, 'css/app.css'), 'utf8');
-  const sharedGlowRule = css.match(
-    /body\.liquid-glass::before,\s*\nbody\.liquid-glass::after\s*\{[\s\S]*?\n\}/,
-  );
-  const desktopMotionRule = css.match(
-    /@media \(min-width: 769px\) and \(pointer: fine\) and \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}/,
-  );
-
-  assert.ok(sharedGlowRule);
-  assert.ok(desktopMotionRule);
-  assert.match(sharedGlowRule[0], /filter:\s*blur\(90px\)/);
-  assert.doesNotMatch(sharedGlowRule[0], /animation:/);
-  assert.match(css, /body\.liquid-glass::before\s*\{[\s\S]*?transform:\s*translate\(-46%, -47%\)/);
-  assert.match(css, /body\.liquid-glass::after\s*\{[\s\S]*?transform:\s*translate\(-52%, -48%\)/);
-  assert.match(desktopMotionRule[0], /animation:\s*blobFloat 22s/);
-  assert.match(desktopMotionRule[0], /animation:\s*blobFloatReverse 26s/);
+  const html = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+  const startup = html.match(/<style id="rook-startup-styles">([\s\S]*?)<\/style>/)[1];
+  assert.match(startup, /\.onboarding__slide\{/);
+  assert.match(startup, /\.home-hero__fan\{/);
+  assert.match(startup, /background:var\(--table\)/);
+  assert.match(html, /rel="preload"[^>]+fraunces-latin\.woff2/);
+  assert.match(html, /<symbol id="rook-hand"/);
+  assert.doesNotMatch(css, /blobFloat|body\.liquid-glass::(?:before|after)/);
 });
 
 test('old installed app compatibility classes are scoped to safe area and overflow fixes', () => {
@@ -6365,8 +6358,8 @@ test('surfaces that were hard to read on an extreme team colour use the readable
   const css = readFileSync(path.join(repoRoot, 'css/app.css'), 'utf8');
   assert.match(css, /--card-text:\s*var\(--primary-text, var\(--primary-color\)\)/, 'the live Home card lightens a dark team colour for its text');
   assert.match(css, /\.home-card__eyebrow \{[^}]*color:\s*color-mix\(in srgb, var\(--card-text\) 75%, #ffffff\)/);
-  assert.match(css, /\.home-card--frozen \{[^}]*--card-text:\s*#22d3ee/, 'the frozen card keeps its own cyan');
-  assert.match(css, /\.home-card--recent \{[^}]*--card-text:\s*#fbbf24/, 'and the last-game card its amber');
+  assert.match(css, /\.home-card--frozen \{[^}]*--card-text:\s*#96dce6/, 'the frozen card keeps its own cyan');
+  assert.match(css, /\.home-card--recent \{[^}]*--card-text:\s*var\(--brass\)/, 'and the last-game card the table accent');
   assert.match(css, /\.home-card:focus-visible \{\s*outline:\s*3px solid var\(--card-text\)/, 'a focus ring that a dark team colour cannot hide');
   assert.doesNotMatch(css, /\.voice-score-status:empty\s*\{[^}]*display:\s*none/, 'an empty live region stays in the accessibility tree');
   assert.match(css, /\.voice-score-status:empty\s*\{[^}]*padding:\s*0/);
@@ -6389,6 +6382,21 @@ function renderScoreboardWith(overrides) {
     updateState({ ...DEFAULT_STATE, rounds: [], undoneRounds: [] });
   }
 }
+
+test('the opening card guide agrees with Play and yields to scoring, history and redo', () => {
+  const { PTS_BY_RANK, TOTAL_POINTS } = require('../play/engine.js');
+  const start = renderScoreboardWith({ rounds: [] }).html;
+  const guide = start.match(/<aside class="point-guide"[^]*?<\/aside>/)?.[0];
+  assert.ok(guide);
+  const values = [...guide.matchAll(/<dt>([^]*?)<\/dt><dd>(\d+) pts<\/dd>/g)];
+  const actual = Object.fromEntries(values.map(([, rank, pts]) => [rank.includes('Bird') ? 0 : Number(rank), Number(pts)]));
+  const expected = Object.fromEntries(PTS_BY_RANK.map((pts, rank) => [rank, pts]).filter(([, pts]) => pts));
+  assert.deepEqual(actual, expected);
+  assert.ok(guide.includes(`${TOTAL_POINTS} points per hand`));
+  for (const overrides of [{ rounds: [], biddingTeam: 'us' }, {}, { rounds: [], undoneRounds: [{}] }]) {
+    assert.doesNotMatch(renderScoreboardWith(overrides).html, /class="point-guide"/);
+  }
+});
 
 test('Pro Mode shows whole-number odds, and what a chosen bid is worth to the side that took it', () => {
   const rounds = [{ biddingTeam: 'us', bidAmount: 130, usPoints: 140, demPoints: 40, runningTotals: { us: 460, dem: 300 } }];
@@ -6415,7 +6423,7 @@ test('a long unbroken team name is clipped or wrapped everywhere it appears on t
   const { html } = renderScoreboardWith({ usTeamName: name, demTeamName: 'Dem', biddingTeam: 'us', bidAmount: '130' });
   assert.match(html, new RegExp(`font-semibold name-clip"[^>]*>${name}<`), 'the Round card clips the bidder');
   assert.match(html, new RegExp(`name-clip" style="max-width: min\\(9rem, 100%\\);">${name}</span> \\+100`), 'Point Difference clips the leader, and never at more than its own line');
-  assert.match(html, new RegExp(`Enter Bid for <span class="name-clip">${name}</span>`), 'the bid header clips the bidder');
+  assert.match(html, new RegExp(`Bid for <span class="name-clip">${name}</span>`), 'the bid header clips the bidder');
   assert.match(html, new RegExp(`aria-pressed="(?:true|false)"><span class="name-lines">${name}</span></button>`), 'the points toggle wraps to two lines, then clips');
   assert.doesNotMatch(html, /min-w-0 truncate[^>]*aria-pressed/, 'a one-line ellipsis would hide most of a name in a button');
   assert.match(html, /<h2 class="[^"]*truncate team-card-name[^"]*"[^>]*>W+<\/h2>/, 'the team card truncates at the card width');
@@ -6446,11 +6454,28 @@ test('the layout helpers behind long names, the Win pill and the walkthrough sta
   assert.match(css, /@media \(max-height: 340px\)\s*\{[^}]*:has\(\.score-keypad-sheet__message\)/, 'with a message showing, the keypad squeezes once more on a 320px-tall screen');
 });
 
-test('the Win % pill is shaded in its background, so its label keeps the full ink colour', () => {
-  const { html } = renderScoreboardWith({ showWinProbability: true, usTeamName: 'Us', demTeamName: 'Dem', biddingTeam: 'us', bidAmount: '130' });
-  assert.match(html, /class="mt-1 rounded-full py-1 relative win-pill" style="background-color: var\(--primary-color\); background-color: color-mix\(in srgb, var\(--primary-color\) 70%, #000\);"/, 'darker on the selected card');
-  assert.match(html, /color-mix\(in srgb, var\(--accent-color\) 85%, #000\)/, 'not as dark on the other one');
-  assert.doesNotMatch(html, /filter: brightness/, 'a filter would dim the label along with the pill');
+test('both Win labels are readable on darkened team colours and described by the right button', () => {
+  const { html } = renderScoreboardWith({ showWinProbability: true, biddingTeam: 'us', bidAmount: '130' });
+  const css = readFileSync(path.join(repoRoot, 'css/app.css'), 'utf8');
+  for (const team of ['us', 'dem']) {
+    assert.ok(html.includes(`aria-describedby="teamScore-${team} winChance-${team}"`));
+    assert.ok(html.includes(`id="winChance-${team}" class="win-pill">Win:`));
+  }
+  assert.match(css, /\.score-team \{[^}]*background: color-mix\(in srgb, var\(--team\)[^}]*color: #ffffff/);
+  assert.match(css, /\.win-pill \{[^}]*background: #[0-9a-f]{8}/);
+  assert.doesNotMatch(css, /\.win-pill \{[^}]*(?:opacity|filter):/);
+});
+
+test('the final score lists both teams, preserves score signs and escapes the winning name', () => {
+  const { html } = renderScoreboardWith({
+    gameOver: true, winner: 'us', usTeamName: 'A & <B>', demTeamName: 'G & H',
+    rounds: [{ biddingTeam: 'us', bidAmount: 130, usPoints: 140, demPoints: 40, runningTotals: { us: 520, dem: -10 } }],
+  });
+  const result = html.slice(html.indexOf('data-overlay="gameover"'));
+  assert.match(result, /aria-describedby="gameOverWinner finalScores"/);
+  assert.match(result, /Game Over · Winner<[^]*?id="gameOverWinner"[^>]*>A &amp; &lt;B&gt;<\/h2>/);
+  assert.doesNotMatch(result, /<B>/);
+  assert.match(result, /id="finalScores"[\s\S]*?>520<[^]*G &amp; H[\s\S]*?>-10</);
 });
 
 test('the Misdeal button text is dark, since white on yellow cannot be read', () => {

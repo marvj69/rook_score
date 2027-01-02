@@ -12,8 +12,8 @@ import { minify } from "terser";
 // Run through `npm run build`, before the service worker is stamped.
 const rootDir = dirname(dirname(fileURLToPath(import.meta.url)));
 const PAGE_PATH = "play.html";
-// Runs in the head, before the first paint: the saved team colors and the web-face wait.
-const HEAD_SCRIPTS = ["faces.js", "theme.js"];
+// Runs in the head, before the first paint: the saved team colors.
+const HEAD_SCRIPTS = ["theme.js"];
 // Each file builds on the ones before it.
 const BODY_SCRIPTS = ["engine.js", "record.js", "ai.js", "table.js", "shadow.js", "qr.js", "link.js", "ui.js", "friends.js"];
 

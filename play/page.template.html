@@ -6,21 +6,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Play Rook</title>
 <link rel="manifest" href="manifest.json">
-<meta name="theme-color" content="#161b3d">
+<meta name="theme-color" content="#091f1c">
 <meta name="color-scheme" content="dark">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="icons/icon-192x192.png">
 <link rel="apple-touch-icon" href="icons/icon-192x192.png">
+<link rel="preload" as="font" type="font/woff2" href="vendor/fonts/big-shoulders-display-latin-900.woff2" crossorigin>
 <style>
 /*__CSS__*/
 </style>
 <script>
 /*__HEAD_JS__*/
 </script>
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;700&family=Big+Shoulders+Display:wght@700;900&display=swap" media="print" onload="this.media='all';facesReady()" onerror="facesReady()">
 </head>
 <body>
 <div id="app" class="at-home">
@@ -70,7 +69,7 @@
         <output id="bid-value" class="bid-value">5</output>
         <button id="bid-plus" class="step-btn" aria-label="Bid 5 more">+</button>
       </div>
-      <div class="ruler-wrap"><div class="ruler" id="bid-ruler" tabindex="0" aria-label="Slide to choose a bid"></div></div>
+      <div class="ruler-wrap"><div class="ruler" id="bid-ruler" role="slider" tabindex="0" aria-label="Bid amount" aria-valuemin="5" aria-valuemax="180" aria-valuenow="5"></div></div>
       <div class="bid-actions">
         <button id="bid-pass" class="btn">Pass</button>
         <button id="bid-go" class="btn primary">Bid 5</button>
