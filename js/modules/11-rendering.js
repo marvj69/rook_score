@@ -50,8 +50,11 @@ function renderCurrentGameTimer() {
     </div>`;
 }
 
+let entryScrollTop = 0;
 function renderApp() {
   const keypadFocus = captureScoreKeypadFocus();
+  const app = document.getElementById("app");
+  if (activeScoreKeypadTarget && !keypadFocus.target) entryScrollTop = app.scrollTop;
   const correctionFocusId = document.activeElement?.id;
   const { error, rounds, bidAmount, showCustomBid, biddingTeam, customBidValue, gameOver } = state;
   const scorePreview = getRoundScorePreview();
@@ -73,7 +76,7 @@ function renderApp() {
       const teamColor = biddingTeam === "us" ? 'var(--primary-text, var(--primary-color))' : 'var(--accent-text, var(--accent-color))';
       // A selected bid (a preset chip, or a finished custom bid) always shows; one still being typed only once it is a bid.
       if (bidAmount || isUsableBid(currentBidDisplayAmount)) {
-          lastBidDisplayHtml = `<div class=\"mt-1 text-xs text-white\">Current Bid: <span class=\"font-semibold name-clip\" style=\"color: ${teamColor};\">${currentBiddingTeamDisplay}</span><br><span class=\"inline-block mt-0.5 font-bold\">${currentBidAmountDisplay} <span>${arrow}</span></span></div>`;
+          lastBidDisplayHtml = `<div class=\"mt-1 text-xs text-white\">Current Bid: <span class=\"font-semibold name-clip\" style=\"color: color-mix(in srgb, ${teamColor} 65%, #fff);\">${currentBiddingTeamDisplay}</span><br><span class=\"inline-block mt-0.5 font-bold\">${currentBidAmountDisplay} <span>${arrow}</span></span></div>`;
       }
   }
   // If not, show "Last Bid" from the last completed round
@@ -86,7 +89,7 @@ function renderApp() {
       const lastBidAmountDisplay = escapeHtmlValue(lastBidAmount);
       const arrow = lastBidTeam === "us" ? "←" : "→";
       const teamColor = lastBidTeam === "us" ? 'var(--primary-text, var(--primary-color))' : 'var(--accent-text, var(--accent-color))';
-      lastBidDisplayHtml = `<div class=\"mt-1 text-xs text-white\">Last Bid: <span class=\"font-semibold name-clip\" style=\"color: ${teamColor};\">${teamDisplay}</span><br><span class=\"inline-block mt-0.5 font-bold\">${lastBidAmountDisplay} <span>${arrow}</span></span></div>`;
+      lastBidDisplayHtml = `<div class=\"mt-1 text-xs text-white\">Last Bid: <span class=\"font-semibold name-clip\" style=\"color: color-mix(in srgb, ${teamColor} 65%, #fff);\">${teamDisplay}</span><br><span class=\"inline-block mt-0.5 font-bold\">${lastBidAmountDisplay} <span>${arrow}</span></span></div>`;
   }
 
 
@@ -95,17 +98,15 @@ function renderApp() {
   if (state.dealers && state.dealers.length > 0) {
     const currentDealer = getCurrentDealer(state);
     const escapedDealer = escapeHtml(currentDealer);
-    dealerRow = `<div class="mt-2 flex flex-row items-center justify-center gap-2">
-      <span class="inline-block px-3 py-1 text-xs font-medium rounded-full max-w-full truncate" style="background-color: color-mix(in srgb, var(--primary-color) 20%, transparent); border: 1px solid color-mix(in srgb, var(--primary-color) 30%, transparent); color: var(--primary-text, var(--primary-color));">Dealer: ${escapedDealer}</span>
+    dealerRow = `<div class="score-dealer">
+      <span class="truncate">Dealer: ${escapedDealer}</span>
     </div>`;
   }
 
-  // Show "Enter dealing order" button only before game starts AND if no dealers set
-  let dealerEntryButton = "";
   const hasDealers = state.dealers && state.dealers.length > 0;
-  if (rounds.length === 0 && !hasDealers) {
-    dealerEntryButton = `<div class="mt-2"><button onclick="openDealerOrderModal()" class="px-4 py-2 bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded-lg text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500">Enter dealing order</button></div>`;
-  }
+  const dealerEntryButton = !rounds.length && !hasDealers
+    ? `<button onclick="openDealerOrderModal()" class="dealer-entry"><svg class="ui-icon" aria-hidden="true"><use href="#dialog-icon-users"/></svg>Enter dealing order</button>`
+    : "";
 
   // Show "Misdeal" button if dealers exist, setting is enabled, and game hasn't started bidding yet
   const misdealHandlingEnabled = !!getLocalStorage(MISDEAL_HANDLING_KEY, false);
@@ -124,13 +125,13 @@ function renderApp() {
     : null;
 
   document.getElementById("app").innerHTML = `
-    <div class="text-center space-y-2">
-      <h1 class="font-extrabold text-5xl sm:text-6xl text-gray-800 dark:text-white" style="text-shadow: 0 4px 0 rgba(0,0,0,0.2), 0 6px 20px rgba(0,0,0,0.3);">Rook!</h1>
-      <p class="sm:text-lg text-gray-600 dark:text-white font-semibold">Tap a team to start a bid!</p>
+    <h1 class="score-title">Rook Score</h1>
+    <header class="score-head">
+      <p>${gameOver ? "Final score" : biddingTeam ? (bidAmount ? "Enter points for either team" : "Choose the bid amount") : "Tap the team that won the bid"}</p>
       ${dealerEntryButton}
       ${dealerRow}
-    </div>
-    <div class="flex flex-row gap-3 flex-wrap justify-center items-stretch">
+    </header>
+    <div class="score-board">
       ${renderTeamCard("us", totals.us, winProb, scorePreview.active)}
       ${renderRoundCard(roundNumber, lastBidDisplayHtml)}
       ${renderTeamCard("dem", totals.dem, winProb, scorePreview.active)}
@@ -149,6 +150,10 @@ function renderApp() {
     const nextList = document.querySelector("#app [data-history-scroll]");
     if (nextList) nextList.scrollTop = keptHistoryScroll.top;
   }
+  // The keypad can open from below the fold. Keep the live totals in view,
+  // and go back to the field on Done. A submitted round starts at the top.
+  if (activeScoreKeypadTarget) app.scrollTop = 0;
+  else if (keypadFocus.target) app.scrollTop = biddingTeam ? entryScrollTop : 0;
   updateCurrentGameTimerDisplay();
   scheduleViewportCompatibilitySync();
   syncHomeScreenWithGame();
@@ -158,6 +163,7 @@ function renderApp() {
     const alternate = document.getElementById(correctionFocusId === "roundUndoBtn" ? "roundRedoBtn" : "roundUndoBtn");
     (control && !control.disabled ? control : alternate && !alternate.disabled ? alternate : document.getElementById("teamCard-us"))?.focus({ preventScroll: true });
   }
+  if (gameOver) syncGameOverFocus();
   if (gameOver && !confettiTriggered) {
     confettiTriggered = true;
     launchGameOverConfetti();
@@ -187,7 +193,11 @@ function updateTeamScorePreview() {
   ["us", "dem"].forEach((teamKey) => {
     const scoreElement = document.getElementById(`teamScore-${teamKey}`);
     const cardElement = document.getElementById(`teamCard-${teamKey}`);
-    if (scoreElement) scoreElement.textContent = String(scorePreview.totals[teamKey]);
+    if (scoreElement) {
+      const value = String(scorePreview.totals[teamKey]);
+      scoreElement.textContent = value;
+      scoreElement.setAttribute("data-length", value.length);
+    }
     cardElement?.classList.toggle("team-card--score-preview", scorePreview.active);
   });
 }
@@ -202,40 +212,29 @@ function renderTeamCard(teamKey, score, winProb, isScorePreview = false) {
   let winProbDisplay = "";
   if (winProb) {
     const prob = teamKey === "us" ? winProb.us : winProb.dem;
-    const teamColorVar = teamKey === "us" ? "var(--primary-color)" : "var(--accent-color)";
-    const teamInkVar = teamKey === "us" ? "var(--primary-ink, #FFF)" : "var(--accent-ink, #FFF)";
-    // The pill is a darker shade of the team colour (darker still on the selected card). It is shaded in the
-    // background, not with a filter, so its label keeps the full ink colour instead of being dimmed with it.
-    const shade = isSelected ? 70 : 85;
-    // Inner div for probability text to ensure z-index works with sunken-selected's ::after
-    winProbDisplay = `
-      <div class="mt-1 rounded-full py-1 relative win-pill" style="background-color: ${teamColorVar}; background-color: color-mix(in srgb, ${teamColorVar} ${shade}%, #000);">
-        <span class="relative font-medium" style="color: ${teamInkVar}; z-index: 1;">Win: ${prob}%</span>
-      </div>`;
+    winProbDisplay = `<div id="winChance-${teamKey}" class="win-pill">Win: ${prob}%</div>`;
   }
   const animDelay = teamKey === "us" ? "0s" : "0.1s";
   const animation = getOneShotCardPopAnimation(`team-card:${teamKey}`, { delay: animDelay });
   return `
     <button id="teamCard-${teamKey}" type="button"
-    class="${colorClass} ${selectedEffect} threed text-white cursor-pointer transition-all flex flex-col items-center justify-center flex-1 min-w-[calc(33%-1rem)] sm:min-w-0 w-auto h-32 p-2${scorePreviewClass}${animation.className}"${animation.attrs}
+    class="score-team ${colorClass} ${selectedEffect}${scorePreviewClass}${animation.className}"${animation.attrs}
     onclick="handleTeamClick('${teamKey}')"
-    aria-pressed="${isSelected}" aria-label="Select ${teamLabelAttr}">
-    <div class="text-center w-full min-w-0">
-<h2 class="text-base sm:text-xl font-bold truncate team-card-name" style="text-shadow: 0 2px 0 rgba(0,0,0,0.25);">${teamLabelDisplay}</h2>
-<p id="teamScore-${teamKey}" class="team-score-value text-2xl font-extrabold" style="text-shadow: 0 2px 0 rgba(0,0,0,0.2);" aria-live="polite" aria-atomic="true">${score}</p>
-${winProbDisplay}
+    aria-pressed="${isSelected}" aria-label="Select ${teamLabelAttr}" aria-describedby="teamScore-${teamKey}${winProb ? ` winChance-${teamKey}` : ""}">
+    <div class="min-w-0 w-full">
+      <h2 class="truncate team-card-name">${teamLabelDisplay}</h2>
+      <p id="teamScore-${teamKey}" class="team-score-value" data-length="${String(score).length}" aria-live="polite" aria-atomic="true">${score}</p>
+      ${winProbDisplay}
     </div>
   </button>`;
 }
 function renderRoundCard(roundNumber, lastBidDisplayHtml) {
   const animation = getOneShotCardPopAnimation(`round-card:${roundNumber}`, { delay: "0.05s" });
   return `
-    <div class="bg-white dark:bg-gray-800 rounded-xl border-2 border-gray-200 dark:border-gray-600 shadow-md threed flex flex-col items-center justify-center p-3 flex-1 min-w-[calc(33%-1rem)] sm:min-w-0 w-auto h-32${animation.className}"${animation.attrs}>
-      <div class="text-center space-y-1 w-full min-w-0">
-        <h2 class="text-lg font-extrabold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Round</h2>
-        <p class="text-3xl font-black text-gray-900 dark:text-white" style="text-shadow: 0 3px 0 rgba(0,0,0,0.15);">${roundNumber}</p>
-        ${lastBidDisplayHtml}
-      </div>
+    <div class="round-card${animation.className}"${animation.attrs}>
+      <h2>Round</h2>
+      <p>${roundNumber}</p>
+      ${lastBidDisplayHtml}
     </div>`;
 }
 function renderErrorAlert(errorMessage) {
@@ -269,7 +268,7 @@ function restoreScoreKeypadFocus(previous) {
   }
 }
 
-function handleScoreKeypadKeydown(event) {
+function handleScoreDialogKeydown(event) {
   if (event.key !== "Tab") return;
   const sheet = event.currentTarget;
   const buttons = Array.from(sheet.querySelectorAll("button:not([disabled])"));
@@ -292,6 +291,8 @@ function renderInAppNumericKeypad(target, label) {
   ];
   const safeTarget = target === "bid" ? "bid" : "points";
   const safeLabel = escapeAttribute(label);
+  const forUs = (state.biddingTeam === "us") === state.enterBidderPoints;
+  const pointsTeam = forUs ? state.usTeamName || "Us" : state.demTeamName || "Dem";
   const displayValue = safeTarget === "bid"
     ? String(ephemeralCustomBid || state.customBidValue || "")
     : String(ephemeralPoints || "");
@@ -314,9 +315,9 @@ function renderInAppNumericKeypad(target, label) {
 
   return `
     <div id="scoreKeypadBackdrop" class="score-keypad-backdrop" onclick="closeScoreKeypad()" aria-hidden="true"></div>
-    <section id="scoreKeypadSheet" class="score-keypad-sheet${animationClass}" role="dialog" aria-modal="true" aria-label="${safeLabel}" data-target="${safeTarget}" onkeydown="handleScoreKeypadKeydown(event)">
+    <section id="scoreKeypadSheet" class="score-keypad-sheet${animationClass}" role="dialog" aria-modal="true" aria-label="${safeLabel}" data-target="${safeTarget}" onkeydown="handleScoreDialogKeydown(event)">
       <div class="score-keypad-sheet__header">
-        <span>${escapeHtmlValue(label)}</span>
+        <span class="truncate">${target === "points" ? `Points for ${escapeHtmlValue(pointsTeam)}` : "Custom bid"}</span>
         <button id="scoreKeypadDone" type="button" class="score-keypad-sheet__done threed" onclick="closeScoreKeypad()" aria-label="Done, hide ${safeLabel}">Done</button>
       </div>
       ${keypadMessageHtml}
@@ -331,11 +332,12 @@ function renderInAppNumericKeypad(target, label) {
       ${submitRoundButton}
     </section>`;
 }
-function renderRoundCorrectionControls(focusRingColor = "focus:ring-blue-500 dark:focus:ring-blue-400") {
-  const { rounds, undoneRounds } = state;
-  const buttonClass = `flex items-center border border-gray-300 rounded px-3 py-2 text-sm text-gray-700 transition disabled:opacity-50 focus:outline-none focus:ring-2 ${focusRingColor} dark:border-gray-600 dark:text-white threed`;
-  return `<button id="roundUndoBtn" type="button" class="${buttonClass}" onclick="handleUndo(event)" ${!rounds.length && !state.misdealRoundIndexes.length ? "disabled" : ""}>${Icons.Undo}Undo</button>
-    <button id="roundRedoBtn" type="button" class="${buttonClass}" onclick="handleRedo(event)" ${!undoneRounds.length && !state.undoneMisdeals.length ? "disabled" : ""}>${Icons.Redo}Redo</button>`;
+function renderRoundCorrectionControls() {
+  const { rounds, undoneRounds, misdealRoundIndexes, undoneMisdeals } = state;
+  if (!rounds.length && !undoneRounds.length && !misdealRoundIndexes.length && !undoneMisdeals.length) return "";
+  const buttonClass = "score-tool";
+  return `<button id="roundUndoBtn" type="button" class="${buttonClass}" onclick="handleUndo(event)" ${!rounds.length && !state.misdealRoundIndexes.length ? "disabled" : ""}>${Icons.Undo}<span>Undo</span></button>
+    <button id="roundRedoBtn" type="button" class="${buttonClass}" onclick="handleRedo(event)" ${!undoneRounds.length && !state.undoneMisdeals.length ? "disabled" : ""}>${Icons.Redo}<span>Redo</span></button>`;
 }
 
 function renderScoreInputCard() {
@@ -343,10 +345,10 @@ function renderScoreInputCard() {
   if (gameOver || !biddingTeam) {
     getScoreCardAnimation("");
     return !gameOver && (rounds.length || undoneRounds.length || state.misdealRoundIndexes.length || state.undoneMisdeals.length)
-      ? `<div class="flex justify-end gap-2" role="group" aria-label="Round corrections">${renderRoundCorrectionControls()}</div>`
+      ? `<div class="score-tools" role="group" aria-label="Round corrections">${renderRoundCorrectionControls()}</div>`
       : "";
   }
-  const animation = getScoreCardAnimation(biddingTeam, { duration: "0.45s", delay: "0.05s" });
+  const animation = getScoreCardAnimation(biddingTeam);
   const fadeClass = animation.className ? "animate-fadeIn " : "";
   const hasBid = bidAmount || (showCustomBid && isUsableBid(customBidValue));
   // Only for a typed bid that is not accepted (none selected): a bid already chosen, such as one picked by voice, needs no excuse.
@@ -354,42 +356,35 @@ function renderScoreInputCard() {
   const biddingTeamDisplayName = biddingTeam === "us" ? (state.usTeamName || "Us") : (state.demTeamName || "Dem");
   const biddingTeamDisplayText = escapeHtmlValue(biddingTeamDisplayName);
   const customBidValueAttr = escapeAttribute(customBidValue);
-  const focusRingColor = biddingTeam === "us" ? "focus:ring-blue-500 dark:focus:ring-blue-400" : "focus:ring-red-500 dark:focus:ring-red-400";
   const penaltyActive = pendingPenalty && pendingPenalty.team === biddingTeam && pendingPenalty.type === "cheat";
-  const penaltyBtnClass = penaltyActive
-    ? "flex items-center border border-orange-400 rounded px-2 py-1 text-sm text-orange-700 bg-orange-100 transition focus:outline-none focus:ring-2 focus:ring-orange-500 dark:bg-orange-900/60 dark:text-orange-300 threed disabled:opacity-50 disabled:cursor-not-allowed"
-    : "flex items-center border border-gray-400 rounded px-2 py-1 text-sm text-gray-600 bg-gray-50 transition focus:outline-none focus:ring-2 focus:ring-gray-500 dark:bg-gray-800/50 dark:text-gray-300 threed disabled:opacity-50 disabled:cursor-not-allowed";
+  const penaltyBtnClass = penaltyActive ? "score-tool is-flagged" : "score-tool";
   const penaltyBtnOnClick = penaltyActive ? 'undoPenaltyFlag()' : 'handleCheatFlag()';
   return `
-    <div class="${fadeClass}bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-600 rounded-xl shadow-md${animation.className}"${animation.attrs}>
-      <div class="border-b-2 border-gray-200 dark:border-gray-700 p-3 flex flex-wrap justify-between items-center gap-x-2 gap-y-2">
-        <h2 class="text-lg font-extrabold text-gray-800 dark:text-white name-fit" style="flex: 1 1 6.5rem;">Enter Bid for <span class="name-clip">${biddingTeamDisplayText}</span></h2>
-        <div class="flex flex-wrap gap-2 max-w-full shrink-0">
-          ${renderRoundCorrectionControls(focusRingColor)}
+    <div class="${fadeClass}score-panel${animation.className}"${animation.attrs}>
+      <div class="score-panel__head">
+        <h2 class="name-fit">Bid for <span class="name-clip">${biddingTeamDisplayText}</span></h2>
+        <div class="flex flex-wrap gap-2 max-w-full shrink-0 score-tools">
+          ${renderRoundCorrectionControls()}
           <button type="button"
     class="${penaltyBtnClass}"
     onclick="${penaltyBtnOnClick}"
     ${!hasBid ? "disabled" : ""}
-    aria-label="Flag Table Talk - Choose Team">
+    aria-label="${penaltyActive ? "Remove table talk flag" : "Flag Table Talk - Choose Team"}" aria-pressed="${Boolean(penaltyActive)}">
 <svg class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><use href="#ui-icon-table-talk"/></svg>
   </button>
         </div>
       </div>
-      <div class="p-4 score-input-container show">
+      <div class="score-input-container">
         <form onsubmit="handleFormSubmit(event)" class="space-y-4">
           <div>
-            <label class="block text-sm font-medium mb-1.5 text-gray-700 dark:text-white">Bid Amount</label>
-            <div class="flex flex-wrap gap-2">
+            <div class="bid-grid" role="group" aria-label="Bid Amount">
               ${presetBids.map(b => {
                 const isActive = b === "other" ? showCustomBid : (state.bidAmount === String(b) && !showCustomBid);
-                const btnBase = `px-3 py-1.5 text-sm font-medium threed rounded-lg transition focus:outline-none focus:ring-2 ${focusRingColor}`;
-                const btnActive = `${biddingTeam === "us" ? "bg-primary" : "bg-accent"} text-white shadow`;
-                const btnInactive = `bg-white border border-gray-300 text-gray-700 dark:bg-gray-700 dark:border-gray-500 dark:text-white`;
-                return `<button type="button" class="${btnBase} ${isActive ? btnActive : btnInactive}" onclick="handleBidSelect('${escapeAttribute(b)}')" aria-pressed="${isActive}">${b === "other" ? "Other" : escapeHtmlValue(b)}</button>`;
+                return `<button type="button" onclick="handleBidSelect('${escapeAttribute(b)}')" aria-pressed="${isActive}">${b === "other" ? "Other" : escapeHtmlValue(b)}</button>`;
               }).join("")}
             </div>
             ${showCustomBid ? `<div class="mt-3 score-keypad-field">
-              <input id="customBidInput" type="text" inputmode="none" readonly aria-readonly="true" aria-label="Custom bid amount" aria-haspopup="dialog" aria-controls="scoreKeypadSheet" aria-expanded="${activeScoreKeypadTarget === "bid"}" value="${customBidValueAttr}" placeholder="Tap to enter bid" onclick="openScoreKeypad('bid')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openScoreKeypad('bid'); } else if (event.key === 'Escape') { closeScoreKeypad(); }" class="score-number-display w-full border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 ${focusRingColor} transition dark:bg-gray-700 dark:border-gray-500 dark:text-white" />
+              <input id="customBidInput" type="text" inputmode="none" readonly aria-readonly="true" aria-label="Custom bid amount" aria-haspopup="dialog" aria-controls="scoreKeypadSheet" value="${customBidValueAttr}" placeholder="Tap to enter bid" onclick="openScoreKeypad('bid')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openScoreKeypad('bid'); } else if (event.key === 'Escape') { closeScoreKeypad(); }" class="score-number-display" />
               ${customBidProblem ? `<p class="mt-1.5 text-sm font-medium text-red-600 dark:text-red-300" role="status">${escapeHtmlValue(customBidProblem)}</p>` : ""}
             </div>` : ""}
             ${renderBidOdds()}
@@ -426,29 +421,21 @@ function renderPointsInput() {
   const labelDisplay = escapeHtmlValue(labelText);
   const ephemeralPointsAttr = escapeAttribute(ephemeralPoints);
 
-  // Determine active button based on whose points are being entered
-  const biddingTeamButtonActive = enterBidderPoints;
-  const nonBiddingTeamButtonActive = !enterBidderPoints;
-
-  // Team-specific colors for active buttons
   const biddingTeamColorClass = biddingTeam === "us" ? "bg-primary" : "bg-accent";
   const nonBiddingTeamColorClass = biddingTeam === "us" ? "bg-accent" : "bg-primary";
-
-  const focusRingColor = biddingTeam === "us" ? "focus:ring-blue-500 dark:focus:ring-blue-400" : "focus:ring-red-500 dark:focus:ring-red-400";
-
   return `
-    <div class="space-y-4 pt-4 border-t border-gray-200 dark:border-gray-700 mt-4">
+    <div class="points-section">
       <div>
-        <label class="block text-sm font-medium mb-1.5 text-gray-700 dark:text-white">Enter Points For</label>
-        <div class="flex gap-3">
-          <button type="button" class="flex-1 min-w-0 rounded-full px-3 py-1.5 text-sm font-medium threed transition focus:outline-none focus:ring-2 focus:ring-opacity-50 ${biddingTeamButtonActive ? `${biddingTeamColorClass} text-white shadow` : `bg-white border border-gray-300 text-gray-700 dark:bg-gray-700 dark:border-gray-500 dark:text-white`} ${focusRingColor}" onclick="handleBiddingPointsToggle(true)" aria-pressed="${biddingTeamButtonActive}"><span class="name-lines">${biddingTeamDisplay}</span></button>
-          <button type="button" class="flex-1 min-w-0 rounded-full px-3 py-1.5 text-sm font-medium threed transition focus:outline-none focus:ring-2 focus:ring-opacity-50 ${nonBiddingTeamButtonActive ? `${nonBiddingTeamColorClass} text-white shadow` : `bg-white border border-gray-300 text-gray-700 dark:bg-gray-700 dark:border-gray-500 dark:text-white`} ${focusRingColor}" onclick="handleBiddingPointsToggle(false)" aria-pressed="${nonBiddingTeamButtonActive}"><span class="name-lines">${nonBiddingTeamDisplay}</span></button>
+        <p class="score-label" id="pointsTeamLabel">Enter points for</p>
+        <div class="points-teams" role="group" aria-labelledby="pointsTeamLabel">
+          <button type="button" class="${biddingTeamColorClass}" onclick="handleBiddingPointsToggle(true)" aria-pressed="${enterBidderPoints}"><span class="name-lines">${biddingTeamDisplay}</span></button>
+          <button type="button" class="${nonBiddingTeamColorClass}" onclick="handleBiddingPointsToggle(false)" aria-pressed="${!enterBidderPoints}"><span class="name-lines">${nonBiddingTeamDisplay}</span></button>
         </div>
       </div>
       <div>
-        <label for="pointsInput" class="block text-sm font-medium mb-1.5 text-gray-700 dark:text-white name-fit">${labelDisplay}</label>
-        <input id="pointsInput" type="text" inputmode="none" readonly aria-readonly="true" aria-expanded="${activeScoreKeypadTarget === "points"}" value="${ephemeralPointsAttr}" placeholder="Tap to enter points" onclick="openScoreKeypad('points')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openScoreKeypad('points'); } else if (event.key === 'Escape') { closeScoreKeypad(); }" class="score-number-display w-full border border-gray-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 ${focusRingColor} transition dark:bg-gray-700 dark:border-gray-500 dark:text-white" />
-        <button type="submit" class="mt-3 w-full bg-blue-600 text-white px-5 py-2.5 text-sm font-bold rounded-xl shadow-md focus:outline-none focus:ring-2 focus:ring-blue-500 dark:bg-blue-500 dark:focus:ring-blue-400 threed">Submit Round</button>
+        <label for="pointsInput" class="score-label name-fit">${labelDisplay}</label>
+        <input id="pointsInput" type="text" inputmode="none" readonly aria-readonly="true" aria-haspopup="dialog" aria-controls="scoreKeypadSheet" value="${ephemeralPointsAttr}" placeholder="Tap to enter points" onclick="openScoreKeypad('points')" onkeydown="if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openScoreKeypad('points'); } else if (event.key === 'Escape') { closeScoreKeypad(); }" class="score-number-display" />
+        <button type="submit" class="score-submit">Submit Round</button>
       </div>
     </div>`;
 }
@@ -619,7 +606,7 @@ function renderHistoryCard() {
   const labelUsAttr = escapeAttribute(labelUs);
   const labelDemAttr = escapeAttribute(labelDem);
   if (!rounds.length) return hasStartedCurrentGameTimer(state)
-    ? `<div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-600 rounded-xl p-4">${renderCurrentGameTimer()}</div>`
+    ? renderCurrentGameTimer()
     : "";
 
   // Check if we should show the probability dropdown button
@@ -636,7 +623,7 @@ function renderHistoryCard() {
 
   const lastRound = rounds[rounds.length - 1] || {};
   const historyEditKey = state.historyEdit ? `${state.historyEdit.idx}:${state.historyEdit.field}` : "";
-  const animation = getHistoryCardAnimation(rounds.length, { duration: "0.4s", delay: "0.1s" });
+  const animation = getHistoryCardAnimation(rounds.length);
   const cacheKey = [
     animation.className ? "animated" : "static",
     roundsVersion,
@@ -656,26 +643,25 @@ function renderHistoryCard() {
   if (HISTORY_RENDER_CACHE.key === cacheKey) return HISTORY_RENDER_CACHE.html;
 
   const html = `
-    <div class="bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-600 rounded-xl shadow-md${animation.className}"${animation.attrs}>
-      <div class="border-b-2 border-gray-200 dark:border-gray-700 p-4">
+    <div class="score-history${animation.className}"${animation.attrs}>
+      <div class="score-history__head">
         <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
           <div>
-            <h2 class="text-lg font-extrabold text-gray-800 dark:text-white">History</h2>
+            <h2>History</h2>
             ${renderCurrentGameTimer()}
           </div>
           <p class="text-sm font-medium text-gray-600 dark:text-gray-300 text-right min-w-0" style="flex: 1 1 6.5rem;">
-            Point Difference:
             <span class="font-semibold ${pointDiffColorClass}">${pointDiffDisplay}</span>
           </p>
         </div>
-        <div class="grid grid-cols-3 gap-2 mt-3 font-medium text-gray-600 dark:text-white text-sm sm:text-base">
+        <div class="history-columns">
           <div class="text-left truncate">${labelUsDisplay}</div>
           <div class="text-center">Bid</div>
           <div class="text-right truncate">${labelDemDisplay}</div>
         </div>
       </div>
-      <div class="p-4 max-h-60 overflow-y-auto no-scrollbar" data-history-scroll="${getHistoryScrollKey(rounds.length)}">
-        <div class="space-y-2">
+      <div class="history-list no-scrollbar" data-history-scroll="${getHistoryScrollKey(rounds.length)}">
+        <div>
           ${getHistoryRoundsForDisplay(rounds).map(({ round, idx }) => {
             const biddingTeamLabel = round.biddingTeam === "us" ? (round.usTeamNameOnRound || labelUs) : (round.demTeamNameOnRound || labelDem);
             const biddingTeamLabelAttr = escapeAttribute(biddingTeamLabel);
@@ -696,7 +682,7 @@ function renderHistoryCard() {
               ? `<input id="history-edit-${idx}-dem" type="number" class="w-full bg-white/80 dark:bg-gray-600 border border-gray-200 dark:border-gray-500 rounded-lg px-2 py-0.5 text-right text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500" value="${demValue}" onkeydown="handleHistoryEditKey(event, ${idx}, 'dem')" onblur="commitHistoryEdit(${idx}, 'dem', this.value)" />`
               : `<button type="button" class="history-edit-cell w-full text-right text-gray-800 dark:text-white font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500 rounded" onclick="startHistoryEdit(${idx}, 'dem')" aria-label="Edit ${labelDemAttr} score for round ${idx + 1}">${demValue}</button>`;
             return `
-              <div class="grid grid-cols-3 gap-2 p-2 bg-gray-50 dark:bg-gray-700 rounded-xl text-sm border border-gray-200 dark:border-gray-600 transition-shadow">
+              <div class="history-columns">
                 <div class="text-left">${usScoreContent}</div>
                 <div class="text-center text-gray-600 dark:text-gray-400">${bidContent}</div>
                 <div class="text-right">${demScoreContent}</div>
@@ -705,8 +691,8 @@ function renderHistoryCard() {
         </div>
       </div>
       ${showProbabilityButton ? `
-        <div class="border-t-2 border-gray-200 dark:border-gray-700">
-          <button onclick="openProbabilityModal()" 
+        <div class="history-odds">
+          <button onclick="openProbabilityModal()"
                   class="w-full p-3 text-left transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 rounded-b-xl">
             <div class="flex items-center justify-between">
               <span class="text-sm font-semibold text-gray-700 dark:text-gray-300">How was this probability reached?</span>
@@ -722,20 +708,36 @@ function renderHistoryCard() {
   HISTORY_RENDER_CACHE.html = html;
   return html;
 }
+// Game over lives in #app, so it cannot use the sheet helper that makes all of #app inert.
+function visibleGameOver() {
+  return document.querySelector?.('[data-overlay="gameover"]:not(.hidden)');
+}
+
+function syncGameOverFocus() {
+  const app = document.getElementById("app");
+  const overlay = visibleGameOver();
+  for (const child of Array.from(app?.children || [])) {
+    child.inert = Boolean(overlay && child !== overlay);
+  }
+  if (overlay && !app?.inert) overlay.querySelector?.("button")?.focus({ preventScroll: true });
+}
+
 function renderGameOverOverlay() {
   if (!state.gameOver) return "";
   const isTie = state.winner !== "us" && state.winner !== "dem";
   const winnerLabel = state.winner === "us" ? (state.usTeamName || "Us") : (state.demTeamName || "Dem");
   const headline = isTie ? "It's a Tie" : `${escapeHtmlValue(winnerLabel)} Wins!`;
+  const totals = getCurrentTotals();
   const victoryMethodDisplay = escapeHtmlValue(state.victoryMethod || 'Game Ended');
   return `
-<div data-overlay="gameover" class="dialog-modal dialog-modal--gameover" role="alertdialog" aria-labelledby="gameOverTitle" aria-describedby="gameOverWinner" aria-modal="true">
+<div data-overlay="gameover" class="dialog-modal dialog-modal--gameover" role="alertdialog" aria-labelledby="gameOverTitle" aria-describedby="gameOverWinner finalScores" aria-modal="true" onkeydown="handleScoreDialogKeydown(event)">
   <div class="dialog-card dialog-card--gold">
     <div class="dialog-body">
       <span class="dialog-icon dialog-icon--lg" aria-hidden="true">${getDialogIconSvg("trophy")}</span>
       <p id="gameOverTitle" class="dialog-eyebrow">Game Over</p>
       <h2 id="gameOverWinner" class="dialog-title dialog-title--xl">${headline}</h2>
-      <span class="dialog-chip">${victoryMethodDisplay}</span>
+      <p class="dialog-message">${victoryMethodDisplay}</p>
+      <div id="finalScores">${buildHomeScoreLine(state.usTeamName || "Us", totals.us, state.demTeamName || "Dem", totals.dem)}</div>
     </div>
     <div class="dialog-actions dialog-actions--stack">
       <button onclick="handleGameOverSaveClick(event)" class="dialog-btn dialog-btn--primary" type="button">Save Game</button>

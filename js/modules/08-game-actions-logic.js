@@ -701,6 +701,7 @@ function closeRematchDealerModal(restoreGameOverOverlay = false) {
     if (gameOverOverlay) gameOverOverlay.classList.remove("hidden");
   }
   deactivateModalEnvironment();
+  if (restoreGameOverOverlay && state.gameOver) syncGameOverFocus();
   restoreModalFocus("rematchDealerModal");
 }
 
@@ -817,7 +818,10 @@ function handleGameOverRematchClick(e) {
 
 function hideGameOverOverlay() {
   const overlay = document.querySelector('[data-overlay="gameover"]');
-  if (overlay) overlay.classList.add('hidden');
+  if (overlay) {
+    overlay.classList.add('hidden');
+    syncGameOverFocus();
+  }
 }
 
 function handleGameOverSaveClick(e) {

@@ -158,6 +158,7 @@ function initializeRookApp() {
     toggleMenu(event);
   });
   document.getElementById("closeViewSavedGameModalBtn")?.addEventListener("click", (e) => { e.stopPropagation(); closeViewSavedGameModal(); });
+  document.getElementById("gameLibraryTabs")?.addEventListener("keydown", handleLibraryTabKey);
   document.getElementById("closeSavedGamesModalBtn")?.addEventListener("click", (e) => { e.stopPropagation(); closeSavedGamesModal(); });
   document.getElementById("teamSelectionForm")?.addEventListener("submit", handleTeamSelectionSubmit);
   document.getElementById("dealerOrderForm")?.addEventListener("submit", handleDealerOrderSubmit);
@@ -344,7 +345,7 @@ function handleTeamSelectionCancel() {
         // Home and first-run onboarding cover the scoreboard, and the menu would open hidden beneath them.
         const modalOpen = document.body.classList.contains("modal-open") || Boolean(document.querySelector(".modal:not(.hidden)"))
             || isHomeScreenOpen() || document.body.classList.contains("onboarding-open");
-        if (modalOpen || (!menuOpen && touch.clientX > 20)) return;
+        if (modalOpen || (!menuOpen && (touch.clientX > 20 || visibleGameOver()))) return;
         // Arming a possible swipe changes no styles. Wait for horizontal intent
         // so scrolling the menu or swiping to the app switcher cannot move it.
         gesture = {
@@ -593,7 +594,7 @@ if (typeof module !== 'undefined' && module.exports) {
     closeScoreKeypad,
     captureScoreKeypadFocus,
     restoreScoreKeypadFocus,
-    handleScoreKeypadKeydown,
+    handleScoreDialogKeydown,
     renderScoreInputCard,
     handleUndo,
     handleRedo,

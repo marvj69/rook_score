@@ -191,7 +191,7 @@ function getLatestFrozenGameEntry() {
 function buildHomeScoreLine(usName, usScore, demName, demScore, { winner = null } = {}) {
   const side = (key, name, score) => `
     <span class="home-score__side home-score__side--${key}${winner === key ? " is-winner" : ""}">
-      <span class="home-score__name"><span class="home-score__name-text">${escapeHtmlValue(name)}</span></span>
+      <span class="home-score__name"><span class="home-score__name-text">${escapeHtmlValue(name)}</span>${winner === key ? '<svg class="ui-icon" aria-hidden="true"><use href="#dialog-icon-trophy"/></svg>' : ""}</span>
       <span class="home-score__value">${escapeHtmlValue(score)}</span>
     </span>`;
   return `<span class="home-score">${side("us", usName, usScore)}<span class="home-score__vs" aria-hidden="true">vs</span>${side("dem", demName, demScore)}</span>`;
@@ -284,7 +284,7 @@ function renderHomeScreen() {
     const parts = [];
     if (savedCount) parts.push(`${savedCount} saved`);
     if (frozenCount) parts.push(frozenMeta);
-    gamesMeta.innerHTML = parts.length ? parts.join(" · ") : "None yet";
+    gamesMeta.innerHTML = parts.length ? parts.join(" · ") : "Game library";
   }
   const botsMeta = document.getElementById("homeBotsMeta");
   if (botsMeta) botsMeta.textContent = describeBotGames();
@@ -388,7 +388,7 @@ function setOnboardingSlide(index, { scroll = true, smooth = true } = {}) {
   });
   const isLast = nextIndex === slides.length - 1;
   const nextBtn = document.getElementById("onboardingNext");
-  if (nextBtn) nextBtn.textContent = isLast ? "Let's play" : "Next";
+  if (nextBtn) nextBtn.textContent = isLast ? "Get started" : "Next";
   document.getElementById("onboardingSkip")?.classList.toggle("is-hidden", isLast);
 }
 
@@ -417,7 +417,7 @@ function openOnboarding({ replay = false } = {}) {
   if (home && "inert" in home) home.inert = true;
   setHomeScreenChromeInert(true);
   setOnboardingSlide(0, { smooth: false });
-  document.getElementById("onboardingNext")?.focus({ preventScroll: true });
+  overlay.focus?.({ preventScroll: true });
   emitRookEvent("onboarding_started", { replay });
   return true;
 }

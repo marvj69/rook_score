@@ -1,6 +1,6 @@
 // CACHE_NAME is stamped by scripts/stamp-service-worker.mjs from the contents
 // of the files below, so any runtime change ships a fresh cache automatically.
-const CACHE_NAME = "rook-cache-89473ab2ffadf863";
+const CACHE_NAME = "rook-cache-6e384266cb085a4d";
 const CACHE_NAME_PREFIX = "rook-cache-";
 const OFFLINE_URL = "index.html"; // Use relative path
 // Play vs. Bots: the one other page of a release, opened from the app.
@@ -22,6 +22,8 @@ const urlsToCache = [
   "./manifest.json",
   "./icons/icon-192x192.png",
   "./icons/icon-512x512.png",
+  "./vendor/fonts/fraunces-latin.woff2",
+  "./vendor/fonts/big-shoulders-display-latin-900.woff2",
   "./vendor/canvas-confetti.min.js"
 ];
 

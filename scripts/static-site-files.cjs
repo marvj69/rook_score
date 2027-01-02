@@ -27,5 +27,9 @@ module.exports = [
   "js/probability-explanation.bundle.js",
   "js/stats.bundle.js",
   "js/firebase-init.js",
+  "vendor/fonts/fraunces-latin.woff2",
+  "vendor/fonts/Fraunces-OFL.txt",
+  "vendor/fonts/big-shoulders-display-latin-900.woff2",
+  "vendor/fonts/BigShouldersDisplay-OFL.txt",
   "vendor/canvas-confetti.min.js",
 ];

@@ -113,9 +113,9 @@ function resetRenderAnimationState() {
 
 function getCardPopAnimation(options = {}) {
   const {
-    duration = "0.5s",
+    duration = "0.18s",
     delay = "0s",
-    easing = "cubic-bezier(0.34, 1.56, 0.64, 1)",
+    easing = "var(--smooth)",
   } = options;
 
   return {

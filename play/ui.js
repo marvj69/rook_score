@@ -71,11 +71,13 @@
   let byName = false;
   const verb = (p, you, they) => (p === 0 && !byName ? you : they);
 
+  // One silhouette stays legible both on the face and in the small corner index.
   const BIRD_SVG =
-    '<svg viewBox="0 0 100 100" aria-hidden="true"><g fill="currentColor">' +
-    '<path d="M31 68 5 88l34-7z"/><circle cx="48" cy="57" r="24"/><circle cx="68" cy="33" r="14"/><path d="M80 27l18 8-18 7z"/></g>' +
-    '<circle class="bird-eye" cx="71" cy="30" r="3.2"/><path class="bird-wing" d="M31 53q15 20 35 5"/>' +
-    '<path class="bird-leg" d="M42 80v14m12-14v14M36 94h10m2 0h10"/></svg>';
+    '<svg viewBox="0 0 120 110" aria-hidden="true">' +
+    '<g class="bird-sun" fill="none" stroke="#b28442"><circle cx="59" cy="55" r="48"/><circle cx="59" cy="55" r="38" stroke-dasharray="1 3" stroke-width="16"/></g>' +
+    '<path fill="currentColor" d="M3 99 26 70Q34 46 62 33L69 22Q74 11 87 15L95 20Q108 22 115 30L93 29 91 34Q96 48 90 63 83 82 60 81L46 78 11 101l4-7ZM51 76l1 14 9 6H51l-5-5 2-15m19 2 4 12 9 5H69l-6-5-3-11M26 96l71-3-5 4-60 2Z"/>' +
+    '<circle class="bird-eye" cx="85" cy="23" r="2.8"/>' +
+    '<path class="bird-wing" d="M73 27q3-6 9-7M74 36l11 8M71 42l13 9M71 49l11 8M66 38Q51 38 37 57m33-13Q56 39 25 78m42-28L32 81m35-24L48 72m21-9-10 9"/></svg>';
 
   const prefs = Object.assign({ fast: false, confirm: true, sound: true }, store.get(KEY_PREFS) || {});
   const reduced = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);

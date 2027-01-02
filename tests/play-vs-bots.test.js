@@ -331,7 +331,7 @@ test("Home's Play vs. Bots tile tells the story so far", () => {
 
   const home = read('index.html');
   assert.match(home, /<a class="home-tile home-tile--bots" href="play\.html" data-pro-play-rook hidden>[\s\S]*?Play Rook[\s\S]*?id="homeBotsMeta"/);
-  assert.match(home, /<li data-pro-play-rook hidden><a href="play\.html">Play Rook<\/a><\/li>/);
+  assert.match(home, /<li data-pro-play-rook hidden><a href="play\.html"><svg [^>]*aria-hidden="true"><use [^>]+><\/svg>Play Rook<\/a><\/li>/);
   // The tile is styled before the full stylesheet arrives, like the rest of Home.
   assert.match(home.match(/<style id="rook-startup-styles">([\s\S]*?)<\/style>/)[1], /\.home-tile--bots\{/);
 });
@@ -360,8 +360,15 @@ test('play.html is built from its sources, stands alone, and ships with the rele
   // One file: no script or stylesheet of the app's is needed, so it cannot mix releases.
   assert.doesNotMatch(page, /<script[^>]+src=/);
   const sheets = [...page.matchAll(/<link[^>]+rel="stylesheet"[^>]*>/g)].map(match => match[0]);
-  assert.equal(sheets.length, 1);
-  assert.match(sheets[0], /href="https:\/\/fonts\.googleapis\.com\/[^"]+" media="print" onload=/, 'the web faces never hold the page up');
+  assert.equal(sheets.length, 0, 'all Play styles are in the document');
+  assert.doesNotMatch(page, /fonts\.(?:googleapis|gstatic)\.com|faces-wait/, 'a slow font never hides the table');
+  const fonts = [...page.matchAll(/url\(["']?(vendor\/fonts\/[\w.-]+\.woff2)["']?\)/g)].map(match => match[1]);
+  assert.deepEqual(new Set(fonts), new Set(['vendor/fonts/fraunces-latin.woff2', 'vendor/fonts/big-shoulders-display-latin-900.woff2']));
+  for (const font of fonts) {
+    assert.ok(existsSync(path.join(root, font)));
+    assert.ok(read('service-worker.js').includes(`"./${font}"`), 'offline cache includes ' + font);
+    assert.ok(require('../scripts/static-site-files.cjs').includes(font), 'static release includes ' + font);
+  }
   assert.match(page, /<a class="home-back" href="\.\/">/);
   assert.match(page, /<link rel="manifest" href="manifest\.json">/);
   // The table for friends lives on this page too: its rules, the line to the server, the invite code and the lobby.
