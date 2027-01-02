@@ -167,6 +167,7 @@ const {
   requestPaperGamePhotoScan,
   buildPaperGameRoundsFromRows,
   applyPaperGamePhotoResult,
+  editPaperGameCell,
   handleResumeScoreEdited,
   handleResumeGameSubmit,
   getFilteredPlayerSuggestions,
@@ -2076,6 +2077,107 @@ test('paper game photo rows rebuild rounds with the bidder inferred from each ha
   assert.equal(buildPaperGameRoundsFromRows([]), null);
 });
 
+// Transcribed numbers only. The same sheet came back once with every bid
+// negative, including a right-hand dash that the reader turned into -125.
+const markedPaperGame = {
+  usScore: 415, demScore: 110, bid: '-130', rowCount: 7,
+  rows: [
+    { us: -140, bid: '-140', dem: 70 },
+    { us: 15, bid: '− 125', dem: 95 },
+    { us: 90, bid: '125-', dem: '− 30' },
+    { us: 240, bid: '–135', dem: 0 },
+    { us: 415, bid: '-130', dem: 5 },
+    { us: 285, bid: '←130', dem: 60 },
+    { us: 415, bid: '-130', dem: 110 },
+  ],
+};
+
+test('paper bids keep their magnitude, even when the reader puts every dash on the left as a negative number', () => {
+  const amounts = [140, 125, 125, 135, 130, 130, 130];
+  const negativeBids = markedPaperGame.rows.map((row, i) => ({ ...row, bid: -amounts[i] }));
+  for (const rows of [markedPaperGame.rows, negativeBids]) {
+    const scan = normalizePaperGamePhotoResult({ ...markedPaperGame, rows });
+    assert.equal(scan.bid, 130);
+    const rounds = buildPaperGameRoundsFromRows(scan.rows);
+    assert.deepEqual(rounds.map(r => r.bidAmount), amounts);
+    assert.deepEqual(rounds.map(r => r.biddingTeam), ['us', 'us', 'dem', 'us', 'us', 'us', 'us']);
+    assert.deepEqual(rounds.map(r => [r.usPoints, r.demPoints]), [
+      [-140, 70], [155, 25], [75, -125], [150, 30], [175, 5], [-130, 55], [130, 50],
+    ]);
+    assert.deepEqual(rounds.at(-1).runningTotals, { us: 415, dem: 110 });
+    assert.deepEqual(normalizePaperGamePhotoResult(scan), scan);
+  }
+});
+
+test('a written side resolves an ambiguous bid and a missing bid is never fabricated', () => {
+  for (const bid of ['90 -', '90—', '90 →']) {
+    assert.equal(buildPaperGameRoundsFromRows([{ us: 90, bid, dem: 90 }])[0].biddingTeam, 'dem');
+  }
+  for (const bid of [null, false, '', '125?', '1-25', '-125-', '1e2', 0, 127, 185, -365, [], {}]) {
+    assert.equal(buildPaperGameRoundsFromRows([{ us: 90, bid, dem: 90 }]), null);
+  }
+  const missing = structuredClone(markedPaperGame);
+  missing.rows[6].bid = null;
+  // A separate reading of the exact same bottom row can supply the last bid.
+  assert.equal(normalizePaperGamePhotoResult(missing).rows[6].bid, 130);
+  missing.rows[3].bid = null;
+  assert.equal(buildPaperGameRoundsFromRows(normalizePaperGamePhotoResult(missing).rows), null);
+  for (const rowCount of [6, 8, 61]) {
+    assert.deepEqual(normalizePaperGamePhotoResult({ ...missing, rowCount }).rows, []);
+  }
+  const startLine = { us: 0, bid: null, dem: 0 };
+  const withStart = normalizePaperGamePhotoResult({ ...markedPaperGame, rows: [startLine, ...markedPaperGame.rows] });
+  assert.equal(buildPaperGameRoundsFromRows(withStart.rows).length, 7);
+});
+
+test('an unclear earlier score or bid can be repaired without rescanning or changing the active game', () => {
+  resetGame();
+  const originalGet = document.getElementById;
+  const live = installLiveDocument();
+  document.getElementById = id => /^resume/.test(id) ? live.get(id) : originalGet(id);
+  live.get('resumeUsScore').dispatchEvent = live.get('resumeDemScore').dispatchEvent = () => {};
+  const status = () => live.get('resumePaperPhotoStatus').textContent;
+  const change = (index, field, value) => editPaperGameCell({
+    dataset: { field }, value, setAttribute() {}, closest: () => ({ sectionRowIndex: index }),
+  });
+  try {
+    const incomplete = structuredClone(markedPaperGame);
+    incomplete.rows[2].bid = null;
+    incomplete.rows[3].dem = null;
+    const scan = normalizePaperGamePhotoResult(incomplete);
+    assert.deepEqual(scan.rows, []);
+    applyPaperGamePhotoResult(scan);
+    assert.match(status(), /highlighted/);
+    assert.match(live.get('resumePaperRows').innerHTML, /Round 4 dem" aria-invalid="true"/);
+    change(2, 'bid', '125');
+    change(3, 'dem', '2');
+    assert.match(status(), /highlighted/);
+    change(3, 'dem', '0');
+    assert.match(status(), /7 rounds/);
+    change(2, 'biddingTeam', 'dem');
+    change(1, 'bid', '');
+    assert.match(status(), /highlighted/);
+    change(1, 'bid', '125');
+    assert.equal(getStateForTests().rounds.length, 0);
+    handleResumeGameSubmit({ preventDefault() {} });
+    const state = getStateForTests();
+    assert.equal(state.rounds.length, 7);
+    assert.equal(state.rounds[2].biddingTeam, 'dem');
+    assert.equal(state.rounds[3].runningTotals.dem, 0);
+    assert.deepEqual(state.rounds[6].runningTotals, { us: 415, dem: 110 });
+    assert.deepEqual(getLocalStorage('activeGameState').rounds, state.rounds);
+    resetGame();
+    applyPaperGamePhotoResult(scan);
+    handleResumeGameSubmit({ preventDefault() {} });
+    assert.equal(getStateForTests().rounds.length, 0);
+    assert.deepEqual(getStateForTests().startingTotals, { us: 415, dem: 110 });
+  } finally {
+    live.restore();
+    resetGame();
+    resetState();
+  }
+});
+
 test('resuming a paper game from a photo imports its whole round history', () => {
   resetState();
   const elements = {};
@@ -3225,11 +3327,11 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
 
   try {
     await paperGamePhotoHandler(request, response);
-    const scanAgain = async overrides => {
+    const scanAgain = async (overrides, headers) => {
       scanOverrides = overrides;
       const next = createMockResponse();
       await paperGamePhotoHandler(createMockRequest({
-        body: multipartBody, contentType: `multipart/form-data; boundary=${boundary}`,
+        body: multipartBody, contentType: `multipart/form-data; boundary=${boundary}`, headers,
       }), next);
       return next;
     };
@@ -3242,6 +3344,12 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
     assert.equal(partial.statusCode, 200);
     assert.equal(partial.body.scan.usScore, 0);
     assert.deepEqual(partial.body.scan.rows, []);
+    const full = await scanAgain(markedPaperGame, { 'x-forwarded-for': '192.0.2.21' });
+    assert.equal(full.statusCode, 200);
+    assert.equal(full.body.scan.rows.length, 7);
+    assert.deepEqual(full.body.scan.rows[2], { us: 90, bid: 125, biddingTeam: 'dem', dem: -30 });
+    assert.equal(full.body.scan.bid, 130);
+    assert.equal(buildPaperGameRoundsFromRows(normalizePaperGamePhotoResult(full.body.scan).rows).length, 7);
   } finally {
     if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = originalApiKey;
@@ -3249,7 +3357,7 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
   }
 
   assert.equal(response.statusCode, 200);
-  assert.equal(response.headers['x-paper-game-photo-revision'], 'ember-photo-v1');
+  assert.equal(response.headers['x-paper-game-photo-revision'], 'ember-photo-v2');
   assert.equal(openRouterBody.model, 'meta/muse-ember-1.1');
   assert.equal(openRouterBody.models, undefined);
   assert.equal(openRouterBody.max_tokens, 2500);
@@ -3259,6 +3367,7 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
   assert.match(openRouterBody.messages[0].content, /physically bottommost completed numeric row/);
   assert.match(openRouterBody.messages[0].content, /never the numerically smallest values/);
   assert.match(openRouterBody.messages[0].content, /transcribe the whole game history/);
+  assert.match(openRouterBody.messages[0].content, /"-150".*"150-"/);
   assert.equal(openRouterBody.messages[1].content[1].type, 'image_url');
   assert.match(openRouterBody.messages[1].content[1].image_url.url, /^data:image\/jpeg;base64,/);
   assert.deepEqual(response.body.scan, {
@@ -5260,7 +5369,9 @@ test('experimental paper game photo import is camera-ready and gated by the shar
   assert.match(htmlSource, /id="resumePaperPhotoInput" accept="image\/\*"/);
   assert.doesNotMatch(htmlSource, /id="resumePaperPhotoInput"[^>]*\bcapture=/);
   assert.match(htmlSource, /Us \| Bid \| Dem/);
-  assert.match(htmlSource, /Every filled row comes in as round history, and the bottom row becomes the current score/);
+  assert.match(htmlSource, /The last row sets the current scores/);
+  assert.match(htmlSource, /<summary>Review rounds<\/summary>/);
+  assert.match(htmlSource, /id="resumePaperRows" oninput="editPaperGameCell\(event.target\)"/);
   assert.match(htmlSource, /id="resumeUsScore"[^>]*oninput="handleResumeScoreEdited\(\)"/);
   assert.match(photoSource, /function updatePaperGamePhotoExperimentUI/);
   assert.match(photoSource, /container\.classList\.toggle\("hidden", !isEnabled\)/);
@@ -5509,10 +5620,11 @@ test('LLM and email endpoints refuse requests without a browser Origin and rate-
     await voiceHandler(createMockRequest({ method: 'GET', origin: '' }), warmResponse);
     assert.equal(warmResponse.statusCode, 204);
 
+    // Local resets don't erase earlier mock clients' usage from the Firestore emulator.
     let limited = null;
     for (let attempt = 0; attempt < 61; attempt += 1) {
       const response = createMockResponse();
-      await voiceHandler(createMockRequest({ body: voiceBody, headers: { 'x-forwarded-for': '203.0.113.9' } }), response);
+      await voiceHandler(createMockRequest({ body: voiceBody, headers: { 'x-forwarded-for': '203.0.113.90' } }), response);
       if (response.statusCode === 429) { limited = { attempt, response }; break; }
       assert.equal(response.statusCode, 200);
     }
@@ -5563,7 +5675,9 @@ test('paper game photo scans have a deadline and never rebill an in-band failure
   ]);
   try {
     const response = createMockResponse();
-    await photoHandler(createMockRequest({ body, contentType: `multipart/form-data; boundary=${boundary}` }), response);
+    await photoHandler(createMockRequest({
+      body, contentType: `multipart/form-data; boundary=${boundary}`, headers: { 'x-forwarded-for': '192.0.2.22' },
+    }), response);
     assert.equal(response.statusCode, 502);
     assert.deepEqual(statuses, ['meta/muse-ember-1.1']);
   } finally {

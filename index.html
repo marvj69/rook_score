@@ -957,7 +957,7 @@ body.home-open .voice-score-control{visibility:hidden;}html.home-boot .home-scre
                 </div>
               </div>
               <p class="resume-photo__body">
-                Take or choose a photo laid out as <strong>Us | Bid | Dem</strong>. Every filled row comes in as round history, and the bottom row becomes the current score.
+                Photograph the full <strong>Us | Bid | Dem</strong> table. The last row sets the current scores.
               </p>
               <input type="file" id="resumePaperPhotoInput" accept="image/*" class="sr-only" onchange="handlePaperGamePhotoSelected(this)" />
               <button type="button" id="resumePaperPhotoButton" onclick="triggerPaperGamePhotoInput()" class="dialog-btn dialog-btn--primary resume-photo__button">
@@ -965,7 +965,15 @@ body.home-open .voice-score-control{visibility:hidden;}html.home-boot .home-scre
                 <span data-paper-photo-label>Take Photo / Choose Image</span>
               </button>
               <p id="resumePaperPhotoStatus" class="hidden resume-photo__status" role="status" aria-live="polite"></p>
-              <p class="resume-photo__note">OpenRouter and its AI providers process the photo and may retain it. Rook Score does not save it. Check the filled scores and imported rounds before starting.</p>
+              <details id="resumePaperReview" class="resume-review hidden">
+                <summary>Review rounds</summary>
+                <p>Tap a running total, bid or bidder to correct it. Changing the current scores below skips the history.</p>
+                <table aria-label="Scanned rounds">
+                  <thead><tr><th scope="col">#</th><th scope="col">Us</th><th scope="col">Bid</th><th scope="col">Dem</th><th scope="col">Bidder</th></tr></thead>
+                  <tbody id="resumePaperRows" oninput="editPaperGameCell(event.target)"></tbody>
+                </table>
+              </details>
+              <p class="resume-photo__note">OpenRouter and its AI providers process the photo and may retain it. Rook Score does not save it. Check scores and rounds before starting.</p>
             </div>
 
             <fieldset class="resume-team resume-team--us">

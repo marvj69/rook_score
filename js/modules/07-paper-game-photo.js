@@ -10,10 +10,8 @@ const PAPER_GAME_PHOTO_MAX_SOURCE_BYTES = 20 * 1024 * 1024;
 const PAPER_GAME_PHOTO_MAX_UPLOAD_BYTES = 3 * 1024 * 1024;
 const PAPER_GAME_PHOTO_MAX_DIMENSION = 1800;
 const PAPER_GAME_PHOTO_TIMEOUT_MS = 30000;
-const PAPER_GAME_PHOTO_MAX_HISTORY_ROWS = 60;
 let activePaperGamePhotoController = null;
-// Rounds rebuilt from the last successful scan, kept until the resume form is
-// submitted or reset. They only apply while the score fields still match.
+// Editable transcription for the open form only. Never keep the photo.
 let pendingPaperGameHistory = null;
 
 function getPaperGamePhotoUrl() {
@@ -24,56 +22,16 @@ function getPaperGamePhotoUrl() {
 }
 
 function normalizePaperGamePhotoResult(result) {
-  const candidate = result && typeof result === "object" ? result : {};
-  const parseScore = (value) => {
-    const score = typeof value === "number" || (typeof value === "string" && value.trim()) ? Number(value) : NaN;
-    if (
-      !Number.isFinite(score)
-      || !Number.isInteger(score)
-      || Math.abs(score) > 1000
-      || Math.abs(score % 5) > 1e-9
-    ) {
-      throw new Error("The photo result contained an invalid score.");
-    }
-    return score;
-  };
-
-  const parseBid = (value) => {
-    if (typeof value !== "number" && typeof value !== "string") return null;
-    const bid = Number(value);
-    return Number.isInteger(bid) && bid > 0 && bid <= 360 && bid % 5 === 0 ? bid : null;
-  };
-
-  const usScore = parseScore(candidate.usScore);
-  const demScore = parseScore(candidate.demScore);
-  let rows = [];
-  if (Array.isArray(candidate.rows) && candidate.rows.length <= PAPER_GAME_PHOTO_MAX_HISTORY_ROWS) {
-    try {
-      rows = candidate.rows.map(row => ({
-        us: parseScore(row?.us),
-        bid: parseBid(row?.bid),
-        dem: parseScore(row?.dem),
-      }));
-    } catch {
-      rows = [];
-    }
-    const last = rows[rows.length - 1];
-    if (!last || last.us !== usScore || last.dem !== demScore) rows = [];
-  }
-
+  const sheet = normalizePaperSheet(result);
+  if (!sheet) throw new Error("The photo result contained an invalid score.");
   return {
-    usScore,
-    demScore,
-    bid: parseBid(candidate.bid),
-    confidence: ["high", "medium", "low"].includes(candidate.confidence)
-      ? candidate.confidence
-      : "low",
-    warning: typeof candidate.warning === "string" ? candidate.warning.trim().slice(0, 240) : "",
-    rows,
+    ...sheet,
+    confidence: ["high", "medium", "low"].includes(result.confidence) ? result.confidence : "low",
+    warning: typeof result.warning === "string" ? result.warning.trim().slice(0, 240) : "",
   };
 }
 
-// Picks the bidding team for a paper row from how each total moved. A team
+// When a bid is unmarked, use how each total moved. A team
 // that dropped by exactly the bid was set; otherwise the only team that gained
 // at least the bid made it. Anything else (penalties, odd house rules) falls
 // back to the team that went down, then to the larger gain.
@@ -88,24 +46,22 @@ function inferPaperGameBiddingTeam(usPoints, demPoints, bid) {
 }
 
 // Turns the running totals written on a paper sheet into app rounds. Returns
-// null when any hand is missing its bid, since those rounds cannot be rebuilt.
+// null for an incomplete hand, so a gap never turns into points for the next hand.
 function buildPaperGameRoundsFromRows(rows, { usTeamName = "Us", demTeamName = "Dem" } = {}) {
-  const sourceRows = Array.isArray(rows) ? rows.slice() : [];
+  const sourceRows = Array.isArray(rows) ? rows.map(normalizePaperRow) : [];
   // A leading "0 | | 0" line is where the sheet starts, not a hand.
-  if (sourceRows.length && sourceRows[0].us === 0 && sourceRows[0].dem === 0 && !sourceRows[0].bid) {
-    sourceRows.shift();
-  }
+  if (isPaperStartLine(sourceRows[0])) sourceRows.shift();
   if (!sourceRows.length) return null;
 
   const rounds = [];
   let previous = { us: 0, dem: 0 };
   for (const row of sourceRows) {
-    if (!row || !row.bid) return null;
+    if (row.us === null || row.dem === null || !row.bid) return null;
     const usPoints = row.us - previous.us;
     const demPoints = row.dem - previous.dem;
     rounds.push({
       roundIndex: rounds.length,
-      biddingTeam: inferPaperGameBiddingTeam(usPoints, demPoints, row.bid),
+      biddingTeam: row.biddingTeam || inferPaperGameBiddingTeam(usPoints, demPoints, row.bid),
       bidAmount: row.bid,
       usPoints,
       demPoints,
@@ -124,7 +80,8 @@ function takePaperGameImportedRounds(usScore, demScore, teamNames = {}) {
   const history = pendingPaperGameHistory;
   pendingPaperGameHistory = null;
   if (!history || history.usScore !== usScore || history.demScore !== demScore) return null;
-  return buildPaperGameRoundsFromRows(history.rows, teamNames);
+  const rounds = buildPaperGameRoundsFromRows(history.rows, teamNames);
+  return rounds?.length === history.rows.length ? rounds : null;
 }
 
 function setPaperGamePhotoStatus(message = "", tone = "neutral") {
@@ -152,6 +109,8 @@ function setPaperGamePhotoStatus(message = "", tone = "neutral") {
 }
 
 function setPaperGamePhotoBusy(isBusy) {
+  const start = document.querySelector('#resumeGameForm [type="submit"]');
+  if (start) start.disabled = isBusy;
   const button = document.getElementById("resumePaperPhotoButton");
   if (!button) return;
   button.disabled = Boolean(isBusy);
@@ -169,8 +128,15 @@ function updatePaperGamePhotoExperimentUI(isEnabled = isExperimentalFeaturesEnab
   return Boolean(isEnabled);
 }
 
-function resetPaperGamePhotoUI() {
+function clearPaperGameReview() {
   pendingPaperGameHistory = null;
+  document.getElementById("resumePaperReview")?.classList.add("hidden");
+  const body = document.getElementById("resumePaperRows");
+  if (body) body.textContent = "";
+}
+
+function resetPaperGamePhotoUI() {
+  clearPaperGameReview();
   const input = document.getElementById("resumePaperPhotoInput");
   if (input) input.value = "";
   setPaperGamePhotoBusy(false);
@@ -272,44 +238,72 @@ function applyPaperGamePhotoResult(result) {
     throw new Error("The Resume Paper Game score fields are unavailable.");
   }
 
-  const roundCount = buildPaperGameRoundsFromRows(normalized.rows)?.length || 0;
-  pendingPaperGameHistory = roundCount
-    ? { usScore: normalized.usScore, demScore: normalized.demScore, rows: normalized.rows, roundCount }
-    : null;
-
+  clearPaperGameReview();
+  const rows = (normalized.reviewRows || normalized.rows).slice();
+  if (isPaperStartLine(rows[0])) rows.shift();
   usScoreInput.value = String(normalized.usScore);
   demScoreInput.value = String(normalized.demScore);
   usScoreInput.dispatchEvent(new Event("input", { bubbles: true }));
   demScoreInput.dispatchEvent(new Event("input", { bubbles: true }));
 
-  setPaperGamePhotoStatus(getPaperGamePhotoReviewMessage(normalized, roundCount), "success");
+  if (rows.length) {
+    pendingPaperGameHistory = { usScore: normalized.usScore, demScore: normalized.demScore, warning: normalized.warning, rows };
+    renderPaperGameReview(rows);
+    handleResumeScoreEdited();
+  } else {
+    setPaperGamePhotoStatus(`Us ${normalized.usScore}, Dem ${normalized.demScore}. Only the current scores will be used. Check the bottom row or try a closer photo for round history.`);
+  }
   return normalized;
 }
 
-function getPaperGamePhotoReviewMessage(result, roundCount) {
-  const scores = `Us ${result.usScore}, Dem ${result.demScore}`;
-  const history = roundCount
-    ? ` ${roundCount} round${roundCount === 1 ? "" : "s"} of history will be imported.`
-    : " The earlier rounds could not all be read, so only the current score will be used.";
-  return result.warning
-    ? `${scores}.${history} ${result.warning}`
-    : `Filled ${scores} from the bottom score row.${history} Check both, then start tracking.`;
+// Render only normalized numbers. The last totals stay tied to the photo so
+// changing the current scores below still opts out of the entire history.
+function renderPaperGameReview(rows) {
+  const review = document.getElementById("resumePaperReview");
+  const body = document.getElementById("resumePaperRows");
+  if (!review || !body) return;
+  body.innerHTML = rows.map((row, i) => {
+    const cells = ["us", "bid", "dem"].map(field => {
+      const value = row[field];
+      if (field !== "bid" && i === rows.length - 1) return `<td>${value}</td>`;
+      return `<td><input data-field="${field}" aria-label="Round ${i + 1} ${field}" aria-invalid="${value === null}" value="${value ?? ""}" placeholder="?" ${field === "bid" ? 'inputmode="numeric"' : ""}></td>`;
+    });
+    return `<tr><th scope="row">${i + 1}</th>${cells.join("")}<td><select data-field="biddingTeam" aria-label="Round ${i + 1} bidder"><option value="">Auto</option><option value="us">Us</option><option value="dem">Dem</option></select></td></tr>`;
+  }).join("");
+  review.open = true;
+  review.classList.remove("hidden");
 }
 
-// Warns when a hand edit means the scanned history no longer adds up to the
-// entered scores, and restores the import note if the edit is undone.
+function editPaperGameCell(input) {
+  const field = input.dataset.field;
+  const row = pendingPaperGameHistory?.rows[input.closest("tr").sectionRowIndex];
+  if (!row) return;
+  if (field === "biddingTeam") {
+    row.biddingTeam = input.value;
+  } else {
+    if (field === "bid") Object.assign(row, parsePaperBid(input.value));
+    else row[field] = parsePaperScore(input.value);
+    input.setAttribute("aria-invalid", String(row[field] === null));
+  }
+  handleResumeScoreEdited();
+}
+
 function handleResumeScoreEdited() {
   const history = pendingPaperGameHistory;
   if (!history) return;
-  const usScore = Number(document.getElementById("resumeUsScore")?.value);
-  const demScore = Number(document.getElementById("resumeDemScore")?.value);
-  if (usScore === history.usScore && demScore === history.demScore) {
-    setPaperGamePhotoStatus(getPaperGamePhotoReviewMessage(history, history.roundCount), "success");
+  const { rows, usScore, demScore, warning } = history;
+  const rounds = buildPaperGameRoundsFromRows(rows);
+  const complete = rounds?.length === rows.length;
+  document.querySelectorAll("#resumePaperRows select").forEach((select, i) => {
+    select.value = rows[i].biddingTeam || (complete ? rounds[i].biddingTeam : "");
+  });
+  if (parsePaperScore(document.getElementById("resumeUsScore")?.value) !== usScore
+      || parsePaperScore(document.getElementById("resumeDemScore")?.value) !== demScore) {
+    setPaperGamePhotoStatus("The scores no longer match the photo. Round history will not be imported.");
+  } else if (!complete) {
+    setPaperGamePhotoStatus(`Us ${usScore}, Dem ${demScore}. Fill the highlighted cells to import the rounds, or start with just the current scores.`);
   } else {
-    setPaperGamePhotoStatus(
-      "The scores no longer match the photo, so only the scores you entered will be used. The photo's round history will not be imported.",
-      "neutral",
-    );
+    setPaperGamePhotoStatus(`Us ${usScore}, Dem ${demScore}. ${rows.length} round${rows.length === 1 ? "" : "s"} of history will be imported. ${warning}`.trim(), "success");
   }
 }
 
@@ -323,7 +317,6 @@ async function handlePaperGamePhotoSelected(input) {
   }
 
   cancelPaperGamePhotoScan();
-  pendingPaperGameHistory = null;
   const controller = new AbortController();
   activePaperGamePhotoController = controller;
   setPaperGamePhotoBusy(true);
@@ -337,6 +330,7 @@ async function handlePaperGamePhotoSelected(input) {
 
   try {
     const preparedPhoto = await preparePaperGamePhoto(file);
+    if (controller.signal.aborted) throw new DOMException("Cancelled", "AbortError");
     const result = await requestPaperGamePhotoScan(preparedPhoto, controller.signal);
     if (activePaperGamePhotoController !== controller) return false;
     applyPaperGamePhotoResult(result);
@@ -361,6 +355,7 @@ async function handlePaperGamePhotoSelected(input) {
 }
 
 function cancelPaperGamePhotoScan() {
+  clearPaperGameReview();
   if (activePaperGamePhotoController) {
     activePaperGamePhotoController.abort();
     activePaperGamePhotoController = null;

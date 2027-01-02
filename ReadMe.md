@@ -183,7 +183,8 @@ Accessible via the hamburger icon (☰) in the top-left:
     *   Tabs for "Completed Games" and "Freezer Games".
     *   Search and sort functionality.
     *   View details of completed games or load/delete freezer games.
-*   **Resume Paper Game:** A guided modal to enter current scores and player names so you can keep playing digitally. Its experimental photo reader uses the app's configured OpenRouter model to read the bottom completed `Us | Bid | Dem` row; the user reviews the filled scores before starting.
+*   **Resume Paper Game** lets you enter current scores and player names or scan an `Us | Bid | Dem` sheet with Experimental Features enabled. A dash beside the bid points to the bidding team. For example, `-150` means Us bid 150 and `150-` means Dem bid 150. A minus sign in either score column still means a negative total. For unmarked bids, the app estimates the bidder from the change in scores.
+    *   Under **Review rounds**, check the running totals, bids and bidders before selecting **Start Tracking**. You can fix highlighted cells without another scan. If a hand is missing, the last row disagrees with the current scores, or cells remain incomplete, only the current scores carry over. Changing the current scores by hand also skips history.
 *   **View Saved Game Details:** A read-only detailed view of a completed game's rounds and stats.
 *   **Team Selection:** Prompts for "Us" and "Dem" team names, allowing selection from previously used names or adding new ones. Dealer entry can auto-create the two teams.
 *   **Settings:** Configure game rules, Pro Mode, Experimental Features, table-talk penalties, misdeal handling, theme colors, and bid presets.

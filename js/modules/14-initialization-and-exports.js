@@ -670,6 +670,7 @@ if (typeof module !== 'undefined' && module.exports) {
     requestPaperGamePhotoScan,
     buildPaperGameRoundsFromRows,
     applyPaperGamePhotoResult,
+    editPaperGameCell,
     handleResumeScoreEdited,
     handleResumeGameSubmit,
     updatePaperGamePhotoExperimentUI,
