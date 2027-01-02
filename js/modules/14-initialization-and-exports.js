@@ -120,11 +120,7 @@ function initializeRookApp() {
     experimentalFeaturesToggle.checked = isExperimentalFeaturesEnabled();
     experimentalFeaturesToggle.addEventListener("change", event => toggleExperimentalFeatures(event.target));
   }
-  const voiceImprovementOptInToggle = document.getElementById("voiceImprovementOptInToggle");
-  if (voiceImprovementOptInToggle) {
-    voiceImprovementOptInToggle.checked = isVoiceImprovementOptedIn();
-    voiceImprovementOptInToggle.addEventListener("change", event => toggleVoiceImprovementConsent(event.target));
-  }
+  try { localStorage.removeItem(`voiceImprovementOptIn`); } catch {}
   initializeHomeScreen();
   if (window.location?.search && new URLSearchParams(window.location.search).get("playedFreezer") === "1") {
     const freezerUrl = new URL(window.location.href);
@@ -663,16 +659,8 @@ if (typeof module !== 'undefined' && module.exports) {
     requestVoiceScoreActionPlan,
     requestVoiceScoreMicrophonePermission,
     cancelVoiceScoreEntry,
-    getVoiceScoreConversation,
-    clearVoiceScoreConversation,
-    updateVoiceScoreConversation,
-    redactVoiceImprovementPrompt,
-    buildVoiceImprovementSample,
-    recordVoiceImprovementSample,
     isExperimentalFeaturesEnabled,
-    isVoiceImprovementOptedIn,
     isVoiceExperimentalOnboardingComplete,
-    toggleVoiceImprovementConsent,
     continueVoiceExperimentalOnboarding,
     renderVoiceScoreControls,
     getVoiceScoreAppContext,

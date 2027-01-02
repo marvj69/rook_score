@@ -37,8 +37,6 @@
     *   **Misdeal Handling:** Optional setting adds a Misdeal button to move to the next dealer without affecting the score.
     *   **Voice Scoring:** Understands spoken score phrases, infers team, bid, points, made/set status, misdeal, undo, and "fix the last hand" corrections, and asks for confirmation when the phrase is incomplete.
     *   **Voice Answers:** Ask about the game ("What's the score?", "Who deals next?", "How many do we need?") and hear the answer. Replies are read aloud unless Spoken voice replies is turned off.
-    *   **Voice Follow-ups:** Remembers the original voice request and the LLM's clarification question or answer so short follow-ups ("Carol", "and theirs?") can complete the same request.
-    *   **Optional Improvement Sharing:** With Experimental Features enabled, users can separately opt in to share redacted command text, sanitized structured action targets, limited game context, and outcomes for future model improvement. Rook Score omits raw audio and replaces known names before saving a sample. Other details spoken in a command can remain in its text.
     *   **"Must Win By Making Bid" Rule:** Optional game rule setting.
     *   **Pro Mode:** Shows each team's chance of winning the game, updated as soon as a bid is chosen and after every hand. The odds follow the "Must Win By Making Bid" setting.
     *   **0-Point Handling:** Smart popup to confirm 180 or 360-point bonus for the bidding team if the opposing team scores 0.
@@ -206,7 +204,6 @@ Access these via **Menu -> Settings**:
     *   **Pro Mode:** Turn the win probability on or off. With a bid chosen, it also shows the odds if the bid is made and if it goes set.
     *   **Experimental Features:** Show preview controls such as the microphone-powered voice actions. This is off by default.
     *   **Spoken voice replies:** When Experimental Features is on, choose whether voice answers and results are read aloud. This is on by default and stored only on this device.
-    *   **Help improve voice actions:** When Experimental Features is on, separately opt in or out of sharing redacted command text, sanitized structured action targets, limited game context, and action outcomes. This control is hidden when Experimental Features is off.
     *   **Customize Theme Colors:** Opens a modal to pick custom colors for "Us" and "Dem" teams using color pickers. Includes options to randomize or reset to defaults.
     *   **Edit Bid Presets:** Opens a modal to customize the values for the quick bid buttons. Values must be multiples of 5.
     *   **Table-Talk Penalties:** Choose whether penalties subtract the bid amount or a custom point value (multiples of 5).
@@ -263,9 +260,6 @@ FIREBASE_STORAGE_BUCKET
 FIREBASE_MESSAGING_SENDER_ID
 FIREBASE_APP_ID
 OPENROUTER_API_KEY
-OPENROUTER_MODEL
-OPENROUTER_FALLBACK_MODELS
-OPENROUTER_REASONING_EFFORT
 OPENROUTER_SITE_URL
 OPENROUTER_APP_TITLE
 RESEND_API_KEY
@@ -276,20 +270,11 @@ BUG_REPORT_ALLOWED_ORIGINS
 
 The in-app bug report endpoint sends through Resend. `BUG_REPORT_TO_EMAIL` defaults to `heinonenmh@gmail.com`, and `BUG_REPORT_FROM_EMAIL` defaults to `Rook Score <onboarding@resend.dev>`. The Resend onboarding sender is suitable while testing with the email address associated with the Resend account. For general production delivery, verify a sending domain in Resend and set `BUG_REPORT_FROM_EMAIL` to an address on that domain.
 
-Voice recordings are captured as compact mono speech audio, converted to 16 kHz mono WAV in the browser, and uploaded as binary data to an OpenRouter chat model (no separate transcription step). WAV is used because every model host reads it, while only a few read the compressed formats browsers record; if a browser cannot convert the recording, the original is uploaded and only the models whose hosts read it are tried.
+Both AI endpoints call `meta/muse-ember-1.1` through OpenRouter. Voice uses minimal reasoning, up to 1,000 output tokens, and an 8-second provider timeout. Photo uses low reasoning, up to 2,500 output tokens, and a 12-second timeout. Each request makes one OpenRouter call with no app retry or alternate model. The browser normally sends 16 kHz mono WAV. Voice accepts at most 480 KiB of audio and 24,000 characters of game context. Photos are capped at 3 MiB.
 
-Both AI endpoints send `provider.zdr: true`, so OpenRouter only routes to Zero Data Retention providers and a recording or photo is never stored by the model host. Gemini models do not qualify: Google retains prompts for abuse monitoring. The hosts of the qualifying models get overloaded without warning, so each endpoint has a list of models on separate hosts. The first is tried first, OpenRouter moves to the next when one fails, and a retry after a stalled call starts with the next model:
+Experimental Features requires an updated device-local notice before use. Voice sends the recording and game context, including names and saved game summaries. The photo reader sends the selected image. The app does not persist media, transcripts or conversation history. The server uses the current transcript transiently for statistics lookups and strips it before returning the action. State changes such as scores and names are still saved. Repeat the complete request after a clarification. An open confirmation can still be answered by voice.
 
-*   Voice: `xiaomi/mimo-v2.6-pro`, then `mistralai/voxtral-small-24b-2507`, then `xiaomi/mimo-v2.6-flash`.
-*   Paper-game photo: `xiaomi/mimo-v2.6-pro`, then `xiaomi/mimo-v2.6-flash`.
-
-`OPENROUTER_MODEL` is optional and replaces the first model of both lists; `OPENROUTER_FALLBACK_MODELS` is an optional comma-separated list that replaces the rest. Leave both unset to use the lists above. A model set there must have a ZDR endpoint, accept audio input (for voice) and image input (for photos), and support JSON output. `OPENROUTER_REASONING_EFFORT` is optional and applies to voice only; it defaults to `minimal` (`none`, `low`, `medium`, and `high` are also accepted). The photo reader always runs with thinking off. `OPENROUTER_SITE_URL` and `OPENROUTER_APP_TITLE` are optional OpenRouter attribution headers.
-
-To keep voice responsive, the app gathers the game context while the mic is held and pings the endpoint (a bodiless `GET`) so the function is warm before the recording uploads. Each provider call is abandoned after 5 seconds, the whole plan (including one retry) must finish within 12 seconds, and the phone gives up after 16 seconds. `vercel.json` caps the function at 20 seconds.
-
-Enabling Experimental Features opens a one-time, device-local onboarding dialog. It says that the recording, player and team names, the current score, and the scores and dates of saved games go to an outside AI service; the same note stays under the setting. Continuing requests microphone permission and immediately stops the permission-check stream without recording. Optional model-improvement consent is stored separately from the Experimental Features setting and defaults to off. Its Settings control is visible only while Experimental Features is enabled, and submissions require both settings to be on.
-
-When improvement sharing is enabled, the existing planner response supplies a text transcription without a second model call. Before one Firestore document is created, Rook Score replaces known player/team names and common email/phone patterns. Schema version 2 stores the redacted command, the planner's sanitized structured target (`status`, confirmation requirement, and full whitelisted action arguments), the final execution outcome, and a pre-execution snapshot of limited game state. That context uses placeholders such as `Player 1`, keeps only the scoring/dealer/statistics identifiers needed to resolve the command, and omits real names and unrelated game-library details. Raw audio, Base64 audio, account profile fields, and unsanitized action or game payloads are never stored.
+Requests set `provider.data_collection` to `deny`. Ember did not accept the separate zero-retention requirement. Providers may retain data. The API rejects older clients without the updated notice marker. The marker prevents outdated app versions from uploading under the previous notice and is not authentication.
 
 The voice LLM uses a fixed, server-validated catalog of 29 safe app actions, defined once in `js/modules/09-voice-tools.js`. The Vercel planner builds its schema and prompt from that file, and the browser uses it to whitelist, execute, and sanitize the same actions. To add a tool, add it to the registry, describe it in `VOICE_TOOL_DESCRIPTIONS` in `api/voice-score-command.js`, and give it a handler in `VOICE_SCORE_ACTION_HANDLERS`; tests fail if the three disagree.
 
@@ -315,7 +300,7 @@ Google Analytics is loaded from `js/analytics.js` on the GitHub Pages host for `
 
 ### Firestore Rules
 
-The checked-in `firestore.rules` keeps existing `rookData/{userId}` documents owner-only, refuses writes to them that predate the document's latest game data delete, and permits authenticated users to create strictly validated samples under `voiceImprovement/{userId}/samples/{sampleId}`. Whoever shared improvement samples can read and delete them (Settings → Delete shared voice feedback); updates are denied. Samples shared before signing in belong to the anonymous account of that time and cannot be reached from the Google account. Deploy the rules with:
+The checked-in rules keep game libraries owner-only and reject stale writes after game deletion. All new voice feedback writes are denied. Owners can delete previously shared feedback in Settings. Deploy with the following command.
 
 ```bash
 npx firebase-tools deploy --only firestore:rules --project YOUR_FIREBASE_PROJECT_ID
@@ -327,16 +312,16 @@ The GitHub Pages build stays fully static. When the app runs from `https://marvj
 Because every GitHub project page for one account shares the `https://marvj69.github.io` origin (and therefore its `localStorage`), Rook Score only ever syncs, exports, or imports its own storage keys. The list lives in `ROOK_APP_STORAGE_KEYS` in `js/modules/03-storage-icons-presets.js` (mirrored in `js/firebase-init.js`); a test fails if a key used by the app is missing from it.
 
 ### Endpoint protection
-The voice, photo, and bug-report endpoints only accept `POST` requests that carry a browser `Origin` from an allowed site (the allowlists above, a Vercel preview deployment calling its own `/api`, or `localhost` outside production), and each applies a per-client rate limit inside the function (60 voice plans and 20 photo scans per 10 minutes, 5 bug reports per 15 minutes). A script can forge the `Origin` header, so it is not what bounds the cost: `lib/shared-limits.js` also counts usage in Firestore across every server instance, with a daily ceiling per address and for everyone.
+The voice, photo, and bug-report endpoints only accept `POST` requests that carry a browser `Origin` from an allowed site (the allowlists above, a Vercel preview deployment calling its own `/api`, or `localhost` outside production), and each applies a per-client rate limit inside the function (30 voice plans and 5 photo scans per 10 minutes, 5 bug reports per 15 minutes). A script can forge the `Origin` header, so it is not what bounds the cost: `lib/shared-limits.js` also counts usage in Firestore across every server instance, with a daily ceiling per address and for everyone.
 
 | Endpoint | Per address | Everyone, per day (UTC) | Override |
 | --- | --- | --- | --- |
-| Voice | 60 per 10 minutes, 300 per day | 1,000 | `VOICE_SCORE_DAILY_LIMIT` |
-| Photo | 20 per 10 minutes, 60 per day | 200 | `PAPER_GAME_PHOTO_DAILY_LIMIT` |
+| Voice | 30 per 10 minutes, 100 per day | 400 | `VOICE_SCORE_DAILY_LIMIT` |
+| Photo | 5 per 10 minutes, 12 per day | 60 | `PAPER_GAME_PHOTO_DAILY_LIMIT` |
 | Bug report | 5 per 15 minutes, 10 per day | 40 | `BUG_REPORT_DAILY_LIMIT` |
 | New online table | 20 per 10 minutes, 60 per day | 300 | `FRIEND_ROOM_DAILY_LIMIT` |
 
-The counts live in `apiUsage/{endpoint}`, which only the server can reach, and hold addresses as keyed hashes for the current day only. They use the same service account as the online tables (`FRIEND_ROOM_CREDENTIALS`); without it, only the per-instance limits apply. If Firestore cannot be reached, each instance serves 20 requests per window and then refuses. Set a spending limit on the OpenRouter key as well, as the last line of defense.
+The counts live in `apiUsage/{endpoint}`, which only the server can reach, and hold addresses as keyed hashes for the current day only. They use the same service account as the online tables (`FRIEND_ROOM_CREDENTIALS`); in production, voice and photo requests stop if the shared counter cannot be read or updated. Other endpoints retain their per-instance outage allowance. Counts limit requests, not dollar spend. Set a spending limit on the OpenRouter key as well, as the last line of defense.
 
 Provider calls are abandoned after a fixed timeout so a hung model can never pin a function until the platform kills it. Vercel also sends `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, and a `frame-ancestors` Content Security Policy for every response (see `vercel.json`).
 

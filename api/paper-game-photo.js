@@ -7,7 +7,7 @@ const ALLOWED_ORIGIN_ENV_NAMES = [
   "FIREBASE_CONFIG_ALLOWED_ORIGINS",
 ];
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 20;
+const RATE_LIMIT_MAX_REQUESTS = 5;
 const rateLimiter = createRateLimiter({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: RATE_LIMIT_MAX_REQUESTS,
@@ -16,33 +16,20 @@ const rateLimiter = createRateLimiter({
 // The same allowance counted across every instance, and what one day may cost.
 const usage = createSharedLimiter({
   name: "photo",
-  limits: { windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_MAX_REQUESTS, dailyMaxEach: 60, dailyMax: 200 },
+  limits: { windowMs: RATE_LIMIT_WINDOW_MS, max: RATE_LIMIT_MAX_REQUESTS, dailyMaxEach: 12, dailyMax: 60 },
+  requireSharedInProduction: true,
   dailyMaxEnv: "PAPER_GAME_PHOTO_DAILY_LIMIT",
   message: "Too many photo scans. Please wait a while, or enter the scores manually.",
   dailyMessage: "Photo scans have reached their limit for today. Enter the scores manually, or try again tomorrow.",
 });
 
-// The models must read images and be served by providers that keep no prompts
-// (Zero Data Retention), which rules out Gemini. The first is tried first; the
-// second takes over when it fails or stalls.
-const DEFAULT_OPENROUTER_MODELS = ["xiaomi/mimo-v2.6-pro", "xiaomi/mimo-v2.6-flash"];
-const MAX_OPENROUTER_MODELS = 4;
-// Thinking is off: with it on, these models spend most of max_tokens and of
-// the time budget before the rows arrive, and read the sheet no better.
-const DEFAULT_OPENROUTER_REASONING_EFFORT = "none";
-const DEFAULT_OPENROUTER_MAX_ATTEMPTS = 2;
-// A vision call is abandoned after this long, and the whole scan (including one
-// retry) must finish inside the budget so the function never runs to its
-// platform limit while the user waits. A healthy host answers in two to three
-// seconds, so a stalled call is given up early enough for the retry, which
-// starts with the next model, to run in full.
-const OPENROUTER_ATTEMPT_TIMEOUT_MS = 8000;
-const PHOTO_SCAN_TIME_BUDGET_MS = 17000;
-const MIN_RETRY_TIME_MS = 4000;
+// One paid request per command or photo, with no cross-model fallback.
+const OPENROUTER_MODEL = "meta/muse-ember-1.1";
+const OPENROUTER_ATTEMPT_TIMEOUT_MS = 12000;
 const OPENROUTER_CHAT_COMPLETIONS_URL = "https://openrouter.ai/api/v1/chat/completions";
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
-const PAPER_GAME_PHOTO_REVISION = "full-history-v2";
+const PAPER_GAME_PHOTO_REVISION = "ember-photo-v1";
 const MAX_HISTORY_ROWS = 60;
 
 function readRequestBody(request, maxBytes = MAX_BODY_BYTES) {
@@ -312,43 +299,7 @@ function normalizeScanResult(result) {
   };
 }
 
-// The models to try, in order. OPENROUTER_MODEL replaces the first and
-// OPENROUTER_FALLBACK_MODELS replaces the rest.
-function getOpenRouterModels() {
-  const configuredPrimary = String(process.env.OPENROUTER_MODEL || "").trim();
-  const configuredFallbacks = String(process.env.OPENROUTER_FALLBACK_MODELS || "")
-    .split(",")
-    .map(model => model.trim())
-    .filter(Boolean);
-  return [...new Set([
-    configuredPrimary || DEFAULT_OPENROUTER_MODELS[0],
-    ...(configuredFallbacks.length ? configuredFallbacks : DEFAULT_OPENROUTER_MODELS.slice(1)),
-  ])].slice(0, MAX_OPENROUTER_MODELS);
-}
-
-// A retry starts with the next model, so it does not wait on the same stalled host.
-function rotateModels(models, attempt) {
-  const offset = (attempt - 1) % models.length;
-  return [...models.slice(offset), ...models.slice(0, offset)];
-}
-
-function getOpenRouterMaxAttempts() {
-  const configuredAttempts = Number(process.env.OPENROUTER_MAX_ATTEMPTS);
-  if (!Number.isFinite(configuredAttempts)) return DEFAULT_OPENROUTER_MAX_ATTEMPTS;
-  return Math.max(1, Math.min(4, Math.round(configuredAttempts)));
-}
-
-function shouldRetryOpenRouterError(error, attempt, maxAttempts) {
-  if (attempt >= maxAttempts) return false;
-  const statusCode = Number(error?.statusCode) || 0;
-  return statusCode === 408
-    || statusCode === 429
-    || statusCode >= 500
-    || /provider returned error/i.test(String(error?.message || ""));
-}
-
-async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT_TIMEOUT_MS, attempt = 1) {
-  const [primaryModel, ...fallbackModels] = rotateModels(getOpenRouterModels(), attempt);
+async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT_TIMEOUT_MS) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let openRouterResponse;
@@ -364,16 +315,15 @@ async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT
         "X-OpenRouter-Title": process.env.OPENROUTER_APP_TITLE || "Rook Score",
       },
       body: JSON.stringify({
-        model: primaryModel,
-        ...(fallbackModels.length ? { models: fallbackModels } : {}),
+        model: OPENROUTER_MODEL,
         messages: buildOpenRouterMessages(photo),
         temperature: 0,
-        max_tokens: 2000,
-        reasoning: { effort: DEFAULT_OPENROUTER_REASONING_EFFORT },
+        max_tokens: 2500,
+        reasoning: { effort: "low" },
         response_format: { type: "json_object" },
-        // zdr keeps the photo away from any provider that stores prompts,
-        // whatever the OpenRouter account's own privacy setting is.
-        provider: { require_parameters: true, zdr: true },
+        // Exclude providers that collect inputs for training. This does not
+        // guarantee zero retention. The client discloses that before upload.
+        provider: { data_collection: "deny", require_parameters: true },
       }),
       signal: controller.signal,
     });
@@ -402,8 +352,7 @@ async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT
       responseJson?.error?.message
       || `OpenRouter failed with HTTP ${openRouterResponse.status}.`,
     );
-    // An in-band provider error arrives with HTTP 200, so it must not inherit
-    // that status or the retry/fallback logic would never engage.
+    // Provider errors may arrive inside an HTTP 200 response.
     error.statusCode = openRouterResponse.ok
       ? (Number(responseJson?.error?.code) || 502)
       : (openRouterResponse.status || 502);
@@ -424,7 +373,7 @@ async function fetchOpenRouterScan(photo, apiKey, timeoutMs = OPENROUTER_ATTEMPT
 
   return {
     scan: normalizeScanResult(parsed),
-    model: String(responseJson.model || primaryModel).slice(0, 120),
+    model: String(responseJson.model || OPENROUTER_MODEL).slice(0, 120),
     revision: PAPER_GAME_PHOTO_REVISION,
   };
 }
@@ -438,22 +387,7 @@ async function requestOpenRouterScan(photo) {
     throw error;
   }
 
-  const maxAttempts = getOpenRouterMaxAttempts();
-  const deadline = Date.now() + PHOTO_SCAN_TIME_BUDGET_MS;
-  let lastError = null;
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
-    const remainingMs = deadline - Date.now();
-    try {
-      return await fetchOpenRouterScan(photo, apiKey, Math.max(1, Math.min(OPENROUTER_ATTEMPT_TIMEOUT_MS, remainingMs)), attempt);
-    } catch (error) {
-      lastError = error;
-      if (!shouldRetryOpenRouterError(error, attempt, maxAttempts)
-          || deadline - Date.now() < MIN_RETRY_TIME_MS) {
-        break;
-      }
-    }
-  }
-  throw lastError;
+  return fetchOpenRouterScan(photo, apiKey);
 }
 
 module.exports = async function handler(request, response) {
@@ -473,6 +407,10 @@ module.exports = async function handler(request, response) {
       return response.status(405).json({ error: "Method not allowed" });
     }
 
+    // Old cached clients promised zero retention and must refresh first.
+    if (request.headers?.["x-rook-ai"] !== "ember-v1") {
+      return response.status(409).json({ error: "Update Rook Score and review the new AI notice in Settings." });
+    }
     rateLimiter.enforce(request, response);
     const bodyBuffer = await readRequestBody(request);
     const photo = parseRequestPhoto(bodyBuffer, request.headers?.["content-type"]);
@@ -487,7 +425,6 @@ module.exports = async function handler(request, response) {
       code: error.code || "PAPER_GAME_PHOTO_FAILED",
       statusCode,
       providerFailure: Boolean(error.isOpenRouterFailure),
-      message: String(error.message || "Unknown paper game photo failure.").slice(0, 240),
     });
     const safeMessage = statusCode === 504
       ? "Reading the score sheet took too long. Try a smaller, clearer photo or enter the scores manually."

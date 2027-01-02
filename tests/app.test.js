@@ -156,16 +156,8 @@ const {
   requestVoiceScoreMicrophonePermission,
   cancelVoiceScoreEntry,
   stopVoiceScoreEntry,
-  getVoiceScoreConversation,
-  clearVoiceScoreConversation,
-  updateVoiceScoreConversation,
-  redactVoiceImprovementPrompt,
-  buildVoiceImprovementSample,
-  recordVoiceImprovementSample,
   isExperimentalFeaturesEnabled,
-  isVoiceImprovementOptedIn,
   isVoiceExperimentalOnboardingComplete,
-  toggleVoiceImprovementConsent,
   continueVoiceExperimentalOnboarding,
   renderVoiceScoreControls,
   getVoiceScoreAppContext,
@@ -201,6 +193,7 @@ function createMockRequest({
   request.headers = {
     origin,
     'content-type': contentType,
+    'x-rook-ai': 'ember-v1',
     'x-forwarded-for': '127.0.0.1',
     ...headers,
   };
@@ -1453,6 +1446,7 @@ function withFakeSpeech(callback) {
 test('voice plans that say to act without a runnable action ask again instead of crashing', async () => {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   const plan = {
     status: 'execute',
     summary: 'Tell the score',
@@ -1468,10 +1462,10 @@ test('voice plans that say to act without a runnable action ask again instead of
   assert.doesNotMatch(renderVoiceScoreControls(), /Cannot read properties/);
 });
 
-test('voice answers are read-only, spoken aloud, and remembered for follow-ups', async () => {
+test('voice answers are read-only, spoken aloud and never added to a conversation', async () => {
   resetState();
-  clearVoiceScoreConversation();
   setLocalStorage('experimentalFeaturesEnabled', true);
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   updateState({ rounds: [], gameOver: false });
 
   await withFakeSpeech(async spoken => {
@@ -1486,12 +1480,7 @@ test('voice answers are read-only, spoken aloud, and remembered for follow-ups',
     assert.equal(handled, true);
     assert.deepEqual(spoken, ['Us has 320 and Dem has 275.']);
     assert.match(renderVoiceScoreControls(), /Us has 320 and Dem has 275\./);
-    assert.deepEqual(getVoiceScoreConversation(), [
-      { role: 'user', content: "what's the score?" },
-      { role: 'assistant', content: 'Us has 320 and Dem has 275.' },
-    ]);
   });
-  clearVoiceScoreConversation();
 });
 
 test('spoken voice replies default on and can be switched off', async () => {
@@ -1510,6 +1499,7 @@ test('spoken voice replies default on and can be switched off', async () => {
 test('replaceLastRound swaps the most recent hand for the corrected one', async () => {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   updateState({
     ...DEFAULT_STATE,
@@ -1553,6 +1543,7 @@ test('replaceLastRound swaps the most recent hand for the corrected one', async 
 test('voice editRound changes the round instead of only saying it did', async () => {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   updateState({ ...DEFAULT_STATE, rounds: [], undoneRounds: [], usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'] });
   assert.equal(await applyVoiceScorePlan({
@@ -1686,7 +1677,7 @@ test('turning Experimental Features off, even by a cloud merge, stops the voice 
   window.__rookVoiceScoreRuntime = { initializeVoiceScoreControls() {}, cancelVoiceScoreEntry() { cancelled += 1; return true; } };
   try {
     resetState();
-    localStorage.setItem('localOnly:voiceExperimentalOnboardingCompleted', 'true');
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateExperimentalFeaturesUI(true);
     updateExperimentalFeaturesUI(false);
     assert.equal(cancelled, 1, 'the merged "off" reaches the runtime');
@@ -2199,6 +2190,7 @@ test('browser paper game photo scan uploads binary multipart image data', async 
 
   try {
     window.location.hostname = 'rook-score.vercel.app';
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     const photoBlob = new Blob(['compressed-score-sheet'], { type: 'image/jpeg' });
     const scan = await requestPaperGamePhotoScan(photoBlob);
 
@@ -2207,6 +2199,7 @@ test('browser paper game photo scan uploads binary multipart image data', async 
     assert.equal(fetchOptions.headers.Accept, 'application/json');
     assert.equal(fetchOptions.headers['Content-Type'], undefined);
     assert.equal(fetchOptions.body instanceof FormData, true);
+    assert.equal(fetchOptions.headers['X-Rook-AI'], 'ember-v1');
     assert.equal(fetchOptions.body.get('photo').size, photoBlob.size);
     assert.equal(fetchOptions.body.get('photo').type, 'image/jpeg');
     assert.equal(fetchOptions.body.get('photo').name, 'rook-paper-score.jpg');
@@ -2456,7 +2449,6 @@ test('voice score plan normalization keeps only supported actions', () => {
     summary: 'Open settings',
     message: 'Opening settings',
     requiresConfirmation: false,
-    heardText: '',
     actions: [
       { type: 'openModal', target: 'settings' },
       { type: 'gameLibraryAction', gameAction: 'search', query: 'Alice' },
@@ -2470,7 +2462,6 @@ test('voice score plan normalization keeps only supported actions', () => {
     summary: 'Open settings',
     message: 'Opening settings',
     requiresConfirmation: false,
-    heardText: '',
     actions: [
       { type: 'openModal', target: 'settings' },
       { type: 'gameLibraryAction', gameAction: 'search', query: 'Alice' },
@@ -2481,56 +2472,25 @@ test('voice score plan normalization keeps only supported actions', () => {
   });
 });
 
-test('voice clarification memory is included with the next planner request and clears when resolved', async () => {
+test('a clarification does not resend the previous command or reply', async () => {
   const originalFetch = global.fetch;
-  let requestBody = null;
-  clearVoiceScoreConversation();
-
-  updateVoiceScoreConversation({
-    status: 'clarify',
-    summary: 'Choose a dealer',
-    message: 'Who should deal first?',
-    requiresConfirmation: false,
-    actions: [],
-  }, 'Start a rematch with the same players');
-
+  const bodies = [];
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   global.fetch = async (_url, options) => {
-    requestBody = JSON.parse(options.body);
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        plan: {
-          status: 'execute',
-          summary: 'Start rematch with Carol dealing',
-          message: 'Starting the rematch.',
-          requiresConfirmation: false,
-          actions: [{ type: 'rematch', firstDealer: 'Carol' }],
-        },
-      }),
-    };
+    bodies.push(JSON.parse(options.body));
+    return { ok: true, json: async () => ({ plan: { status: 'clarify', message: 'Which dealer?', heardText: 'private phrase', actions: [] } }) };
   };
-
   try {
+    const plan = await requestVoiceScoreActionPlan('private phrase');
+    assert.equal('heardText' in plan, false);
+    await applyVoiceScorePlan(plan);
     await requestVoiceScoreActionPlan('Carol');
+    assert.equal(bodies[1].transcript, 'Carol');
+    assert.equal('conversation' in bodies[1], false);
+    assert.doesNotMatch(JSON.stringify(bodies[1]), /private phrase|Which dealer/);
   } finally {
     global.fetch = originalFetch;
   }
-
-  assert.deepEqual(requestBody.conversation, [
-    { role: 'user', content: 'Start a rematch with the same players' },
-    { role: 'assistant', content: 'Who should deal first?' },
-  ]);
-  assert.equal(requestBody.transcript, 'Carol');
-
-  updateVoiceScoreConversation({
-    status: 'execute',
-    summary: 'Start rematch with Carol dealing',
-    message: 'Starting the rematch.',
-    requiresConfirmation: false,
-    actions: [{ type: 'rematch', firstDealer: 'Carol' }],
-  }, 'Carol');
-  assert.deepEqual(getVoiceScoreConversation(), []);
 });
 
 test('voice planner schema, prompt, and browser executor share one action catalog', () => {
@@ -2755,6 +2715,7 @@ test('cancelled voice entries fully release their MediaRecorder sessions', async
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -2831,6 +2792,7 @@ test('rapid taps cannot open overlapping microphone streams while permission is 
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -2898,6 +2860,7 @@ test('voice entry defers the permission notice so approved microphones start wit
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -2974,6 +2937,7 @@ test('releasing voice entry stops the active recording', async () => {
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -3056,6 +3020,7 @@ test('completed voice entry reuses a muted microphone stream for an instant next
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -3179,21 +3144,21 @@ test('experimental features are disabled by default and gate voice controls', ()
   assert.equal(renderVoiceScoreControls(), '');
 
   setLocalStorage('experimentalFeaturesEnabled', true);
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
 
   assert.equal(isExperimentalFeaturesEnabled(), true);
   assert.match(renderVoiceScoreControls(), /data-voice-score-entry="true"/);
 });
 
-test('voice improvement sharing is a separate opt-in that defaults off', () => {
+test('the old privacy notice and sharing preference do not enable the new AI tools', () => {
   resetState();
-  assert.equal(isVoiceImprovementOptedIn(), false);
-
-  toggleVoiceImprovementConsent({ checked: true });
-  assert.equal(isVoiceImprovementOptedIn(), true);
-  assert.equal(isExperimentalFeaturesEnabled(), false);
-
-  toggleVoiceImprovementConsent({ checked: false });
-  assert.equal(isVoiceImprovementOptedIn(), false);
+  localStorage.setItem('localOnly:voiceExperimentalOnboardingCompleted', 'true');
+  localStorage.setItem('voiceImprovementOptIn', 'true');
+  assert.equal(isVoiceExperimentalOnboardingComplete(), false);
+  setLocalStorage('experimentalFeaturesEnabled', true);
+  assert.equal(renderVoiceScoreControls(), '');
+  assert.equal(startVoiceScoreEntry(), false);
+  assert.equal(isRookAppStorageKey('voiceImprovementOptIn'), false);
 });
 
 test('microphone onboarding permission check immediately releases every track', async () => {
@@ -3225,7 +3190,6 @@ test('experimental onboarding persists consent only after microphone permission 
   const originalMediaDevices = navigator.mediaDevices;
   const originalGetElementById = document.getElementById;
   const continueButton = { disabled: false };
-  const consentCheckbox = { checked: true };
   const errorElement = {
     textContent: '',
     classList: { toggle: () => {} },
@@ -3236,7 +3200,6 @@ test('experimental onboarding persists consent only after microphone permission 
   };
   document.getElementById = id => ({
     voiceExperimentalOnboardingContinue: continueButton,
-    voiceImprovementConsentCheckbox: consentCheckbox,
     voiceExperimentalOnboardingError: errorElement,
     experimentalFeaturesToggle: experimentalToggle,
     voiceExperimentalOnboardingModal: modal,
@@ -3248,7 +3211,6 @@ test('experimental onboarding persists consent only after microphone permission 
     navigator.mediaDevices = { getUserMedia: async () => { throw denial; } };
     assert.equal(await continueVoiceExperimentalOnboarding(), false);
     assert.equal(isExperimentalFeaturesEnabled(), false);
-    assert.equal(isVoiceImprovementOptedIn(), false);
     assert.equal(isVoiceExperimentalOnboardingComplete(), false);
     assert.match(errorElement.textContent, /Microphone permission was not granted/);
 
@@ -3261,122 +3223,12 @@ test('experimental onboarding persists consent only after microphone permission 
     assert.equal(await continueVoiceExperimentalOnboarding(), true);
     assert.equal(trackStops, 1);
     assert.equal(isExperimentalFeaturesEnabled(), true);
-    assert.equal(isVoiceImprovementOptedIn(), true);
     assert.equal(isVoiceExperimentalOnboardingComplete(), true);
-    assert.equal(localStorage.getItem('localOnly:voiceExperimentalOnboardingCompleted'), 'true');
+    assert.equal(localStorage.getItem('localOnly:emberDisclosureV1'), 'true');
   } finally {
     document.getElementById = originalGetElementById;
     if (originalMediaDevices === undefined) delete navigator.mediaDevices;
     else navigator.mediaDevices = originalMediaDevices;
-  }
-});
-
-test('voice improvement samples redact identities and preserve structured training targets', () => {
-  resetState();
-  updateState({
-    usTeamName: 'Kitchen Crew',
-    demTeamName: 'Barn Birds',
-    usPlayers: ['Alice', 'Bob'],
-    demPlayers: ['Carol', 'Dan'],
-  });
-
-  const redacted = redactVoiceImprovementPrompt(
-    "Show Alice's Kitchen Crew stats and email alice@example.com or call 313-555-1212",
-  );
-  assert.equal(
-    redacted,
-    "Show Player 1's Us team stats and email [email] or call [phone]",
-  );
-
-  const sample = buildVoiceImprovementSample({
-    status: 'execute',
-    summary: 'Open Alice statistics',
-    message: 'Opening statistics',
-    requiresConfirmation: false,
-    heardText: "Show Alice's stats",
-    plannerModel: 'xiaomi/mimo-v2.6-flash',
-    plannerRevision: 'multipart-audio-v6',
-    actions: [{ type: 'setStatsControls', entityKey: 'alice', query: 'private value' }],
-  }, 'success');
-
-  assert.equal(sample.prompt, "Show Player 1's stats");
-  assert.deepEqual(sample.target, {
-    status: 'execute',
-    requiresConfirmation: false,
-    actions: [{
-      type: 'setStatsControls',
-      entityKey: 'player-1',
-    }],
-  });
-  assert.deepEqual(sample.context.teams, {
-    us: { label: 'Us team', players: ['Player 1', 'Player 2'] },
-    dem: { label: 'Dem team', players: ['Player 3', 'Player 4'] },
-  });
-  assert.deepEqual(sample.context.knownPlayers.slice(0, 4), [
-    'Player 1',
-    'Player 2',
-    'Player 3',
-    'Player 4',
-  ]);
-  assert.equal(Object.hasOwn(sample, 'actionTypes'), false);
-  assert.equal(JSON.stringify(sample).includes('private value'), false);
-  assert.equal(JSON.stringify(sample).includes('Alice'), false);
-  assert.equal(JSON.stringify(sample).includes('Kitchen Crew'), false);
-
-  const scoreSample = buildVoiceImprovementSample({
-    status: 'execute',
-    heardText: 'We bid 50 and got 100 points',
-    actions: [{
-      type: 'scoreRound',
-      biddingTeam: 'us',
-      bidAmount: 50,
-      points: 100,
-      enterBidderPoints: true,
-    }],
-  }, 'success');
-  assert.deepEqual(scoreSample.target.actions, [{
-    type: 'scoreRound',
-    biddingTeam: 'us',
-    bidAmount: 50,
-    points: 100,
-    enterBidderPoints: true,
-  }]);
-});
-
-test('voice improvement logging requires both Experimental Features and consent', () => {
-  resetState();
-  const originalLogger = window.logVoiceImprovementSample;
-  let writeCount = 0;
-  window.logVoiceImprovementSample = () => {
-    writeCount += 1;
-    return Promise.resolve(true);
-  };
-  const plan = {
-    status: 'execute',
-    summary: 'Open settings',
-    message: 'Opening settings',
-    requiresConfirmation: false,
-    heardText: 'Open settings',
-    actions: [{ type: 'openModal', target: 'settings' }],
-  };
-
-  try {
-    assert.equal(recordVoiceImprovementSample(plan, 'success'), false);
-    assert.equal(writeCount, 0);
-
-    setLocalStorage('voiceImprovementOptIn', true);
-    assert.equal(recordVoiceImprovementSample(plan, 'success'), false);
-    assert.equal(writeCount, 0);
-
-    setLocalStorage('experimentalFeaturesEnabled', true);
-    assert.equal(recordVoiceImprovementSample(plan, 'success'), true);
-    assert.equal(writeCount, 1);
-
-    setLocalStorage('voiceImprovementOptIn', false);
-    assert.equal(recordVoiceImprovementSample(plan, 'success'), false);
-    assert.equal(writeCount, 1);
-  } finally {
-    window.logVoiceImprovementSample = originalLogger;
   }
 });
 
@@ -3401,6 +3253,7 @@ test('browser voice capture uploads binary multipart audio without Base64 conver
   };
 
   try {
+    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     const audioBlob = new Blob(['compact-voice-audio'], { type: 'audio/mp4' });
     const plan = await requestVoiceScoreActionPlan({ audioBlob }, null);
 
@@ -3408,6 +3261,8 @@ test('browser voice capture uploads binary multipart audio without Base64 conver
     assert.equal(fetchOptions.headers.Accept, 'application/json');
     assert.equal(fetchOptions.headers['Content-Type'], undefined);
     assert.equal(fetchOptions.body instanceof FormData, true);
+    assert.equal(fetchOptions.headers['X-Rook-AI'], 'ember-v1');
+    assert.equal(fetchOptions.body.has('conversation'), false);
     assert.equal(fetchOptions.body.get('audio').size, audioBlob.size);
     assert.equal(fetchOptions.body.get('audio').type, 'audio/mp4');
     assert.equal(fetchOptions.body.get('audio').name, 'rook-voice-score.m4a');
@@ -3420,8 +3275,6 @@ test('browser voice capture uploads binary multipart audio without Base64 conver
 
 test('paper game photo endpoint uses the configured voice LLM for the bottom score row', async () => {
   const originalApiKey = process.env.OPENROUTER_API_KEY;
-  const originalModel = process.env.OPENROUTER_MODEL;
-  const originalFallbackModels = process.env.OPENROUTER_FALLBACK_MODELS;
   const originalFetch = global.fetch;
   const boundary = 'rook-paper-photo-test-boundary';
   const imageBuffer = Buffer.concat([
@@ -3433,8 +3286,6 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
   let scanOverrides = {};
 
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MODEL = 'xiaomi/mimo-v2.6-flash';
-  process.env.OPENROUTER_FALLBACK_MODELS = 'xiaomi/mimo-v2.6-pro';
   global.fetch = async (url, options) => {
     assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
     openRouterBody = JSON.parse(options.body);
@@ -3498,19 +3349,16 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
   } finally {
     if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = originalApiKey;
-    if (originalModel === undefined) delete process.env.OPENROUTER_MODEL;
-    else process.env.OPENROUTER_MODEL = originalModel;
-    if (originalFallbackModels === undefined) delete process.env.OPENROUTER_FALLBACK_MODELS;
-    else process.env.OPENROUTER_FALLBACK_MODELS = originalFallbackModels;
     global.fetch = originalFetch;
   }
 
   assert.equal(response.statusCode, 200);
-  assert.equal(response.headers['x-paper-game-photo-revision'], 'full-history-v2');
-  assert.equal(openRouterBody.model, 'xiaomi/mimo-v2.6-flash');
-  assert.deepEqual(openRouterBody.models, ['xiaomi/mimo-v2.6-pro']);
-  assert.deepEqual(openRouterBody.reasoning, { effort: 'none' });
-  assert.deepEqual(openRouterBody.provider, { require_parameters: true, zdr: true });
+  assert.equal(response.headers['x-paper-game-photo-revision'], 'ember-photo-v1');
+  assert.equal(openRouterBody.model, 'meta/muse-ember-1.1');
+  assert.equal(openRouterBody.models, undefined);
+  assert.equal(openRouterBody.max_tokens, 2500);
+  assert.deepEqual(openRouterBody.reasoning, { effort: 'low' });
+  assert.deepEqual(openRouterBody.provider, { data_collection: 'deny', require_parameters: true });
   assert.deepEqual(openRouterBody.response_format, { type: 'json_object' });
   assert.match(openRouterBody.messages[0].content, /physically bottommost completed numeric row/);
   assert.match(openRouterBody.messages[0].content, /never the numerically smallest values/);
@@ -3534,14 +3382,10 @@ test('paper game photo endpoint uses the configured voice LLM for the bottom sco
 
 test('voice command endpoint accepts raw audio for multimodal planning', async () => {
   const originalApiKey = process.env.OPENROUTER_API_KEY;
-  const originalModel = process.env.OPENROUTER_MODEL;
-  const originalFallbackModels = process.env.OPENROUTER_FALLBACK_MODELS;
   const originalFetch = global.fetch;
   let requestBody = null;
 
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MODEL = 'xiaomi/mimo-v2.6-flash';
-  process.env.OPENROUTER_FALLBACK_MODELS = 'xiaomi/mimo-v2.6-pro';
   global.fetch = async (_url, options) => {
     requestBody = JSON.parse(options.body);
     return {
@@ -3578,15 +3422,11 @@ test('voice command endpoint accepts raw audio for multimodal planning', async (
   } finally {
     if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = originalApiKey;
-    if (originalModel === undefined) delete process.env.OPENROUTER_MODEL;
-    else process.env.OPENROUTER_MODEL = originalModel;
-    if (originalFallbackModels === undefined) delete process.env.OPENROUTER_FALLBACK_MODELS;
-    else process.env.OPENROUTER_FALLBACK_MODELS = originalFallbackModels;
     global.fetch = originalFetch;
   }
 
   assert.equal(response.statusCode, 200);
-  assert.equal(requestBody.model, 'xiaomi/mimo-v2.6-flash');
+  assert.equal(requestBody.model, 'meta/muse-ember-1.1');
   assert.deepEqual(requestBody.reasoning, { effort: 'minimal' });
   assert.equal(requestBody.messages[1].role, 'user');
   assert.equal(Array.isArray(requestBody.messages[1].content), true);
@@ -3690,7 +3530,6 @@ test('voice command endpoint reports missing OpenRouter configuration', async ()
       code: 'OPENROUTER_MISSING_KEY',
       statusCode: 500,
       providerFailure: false,
-      message: 'OpenRouter is not configured.',
     },
   ]]);
 });
@@ -3720,25 +3559,22 @@ test('voice command endpoint answers the warm-up GET without calling the planner
 
 test('voice command endpoint requests structured OpenRouter action plans', async () => {
   const originalApiKey = process.env.OPENROUTER_API_KEY;
-  const originalModel = process.env.OPENROUTER_MODEL;
-  const originalFallbackModels = process.env.OPENROUTER_FALLBACK_MODELS;
   const originalFetch = global.fetch;
   let fetchCalled = false;
 
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MODEL = 'xiaomi/mimo-v2.6-flash';
-  process.env.OPENROUTER_FALLBACK_MODELS = 'xiaomi/mimo-v2.6-pro';
   global.fetch = async (url, options) => {
     fetchCalled = true;
     assert.equal(url, 'https://openrouter.ai/api/v1/chat/completions');
     assert.equal(options.method, 'POST');
     assert.equal(options.headers.Authorization, 'Bearer test-openrouter-key');
     const body = JSON.parse(options.body);
-    assert.equal(body.model, 'xiaomi/mimo-v2.6-flash');
-    assert.deepEqual(body.models, ['xiaomi/mimo-v2.6-pro']);
+    assert.equal(body.model, 'meta/muse-ember-1.1');
+    assert.equal(body.models, undefined);
+    assert.equal(body.max_tokens, 1000);
     assert.deepEqual(body.reasoning, { effort: 'minimal' });
     assert.deepEqual(body.response_format, { type: 'json_object' });
-    assert.deepEqual(body.provider, { zdr: true });
+    assert.deepEqual(body.provider, { data_collection: 'deny', require_parameters: true });
     assert.equal(body.messages[0].role, 'system');
     assert.match(body.messages[0].content, /gameLibraryAction/);
     assert.match(body.messages[0].content, /setBidPresets/);
@@ -3779,16 +3615,6 @@ test('voice command endpoint requests structured OpenRouter action plans', async
     } else {
       process.env.OPENROUTER_API_KEY = originalApiKey;
     }
-    if (originalModel === undefined) {
-      delete process.env.OPENROUTER_MODEL;
-    } else {
-      process.env.OPENROUTER_MODEL = originalModel;
-    }
-    if (originalFallbackModels === undefined) {
-      delete process.env.OPENROUTER_FALLBACK_MODELS;
-    } else {
-      process.env.OPENROUTER_FALLBACK_MODELS = originalFallbackModels;
-    }
     global.fetch = originalFetch;
   }
 
@@ -3800,10 +3626,9 @@ test('voice command endpoint requests structured OpenRouter action plans', async
       summary: 'Open settings',
       message: 'Opening settings',
       requiresConfirmation: false,
-      heardText: 'open settings',
       actions: [{ type: 'openModal', target: 'settings' }],
-      plannerModel: 'xiaomi/mimo-v2.6-flash',
-      plannerRevision: 'voice-tools-v7',
+      plannerModel: 'meta/muse-ember-1.1',
+      plannerRevision: 'ember-voice-v1',
     },
   });
 });
@@ -3853,7 +3678,7 @@ test('voice command endpoint grounds named statistics to saved entity keys', asy
   }
 
   assert.equal(response.statusCode, 200);
-  assert.equal(response.headers['x-voice-command-revision'], 'voice-tools-v7');
+  assert.equal(response.headers['x-voice-command-revision'], 'ember-voice-v1');
   assert.deepEqual(response.body.plan.actions, [{
     type: 'setStatsControls',
     statsView: 'players',
@@ -3909,6 +3734,7 @@ test('voice command endpoint grounds audio requests on what the planner heard', 
   }
 
   assert.equal(response.statusCode, 200);
+  assert.equal('heardText' in response.body.plan, false);
   assert.equal(response.body.plan.status, 'execute');
   assert.deepEqual(response.body.plan.actions, [{
     type: 'setStatsControls',
@@ -3938,7 +3764,7 @@ test('voice command endpoint keeps answers read-only and asks again for empty ac
   assert.match(empty.message, /try again/);
 });
 
-test('voice command endpoint sends clarification history before a follow-up answer', async () => {
+test('voice command endpoint ignores prior exchanges from older clients', async () => {
   const originalApiKey = process.env.OPENROUTER_API_KEY;
   const originalFetch = global.fetch;
   let messages = null;
@@ -3987,12 +3813,9 @@ test('voice command endpoint sends clarification history before a follow-up answ
   }
 
   assert.equal(response.statusCode, 200);
-  assert.equal(messages.length, 4);
+  assert.equal(messages.length, 2);
   assert.equal(messages[0].role, 'system');
-  assert.match(messages[0].content, /Use them to finish a short follow-up/);
   assert.deepEqual(messages.slice(1), [
-    { role: 'user', content: 'Earlier voice request: Start a rematch with the same players' },
-    { role: 'assistant', content: 'Your earlier reply: Who should deal first?' },
     {
       role: 'user',
       content: [
@@ -4004,78 +3827,23 @@ test('voice command endpoint sends clarification history before a follow-up answ
   ]);
 });
 
-test('voice command endpoint retries transient OpenRouter failures', async () => {
-  const originalApiKey = process.env.OPENROUTER_API_KEY;
-  const originalAttempts = process.env.OPENROUTER_MAX_ATTEMPTS;
-  const originalFetch = global.fetch;
-  let fetchCalls = 0;
-
-  process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MAX_ATTEMPTS = '2';
-  global.fetch = async () => {
-    fetchCalls += 1;
-    if (fetchCalls === 1) {
-      return {
-        ok: false,
-        status: 400,
-        text: async () => JSON.stringify({ error: { message: 'Provider returned error' } }),
-      };
-    }
-    return {
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({
-        choices: [{
-          message: {
-            content: JSON.stringify({
-              status: 'execute',
-              summary: 'Open settings',
-              message: 'Opening settings',
-              requiresConfirmation: false,
-              actions: [{ type: 'openModal', target: 'settings' }],
-            }),
-          },
-        }],
-      }),
-    };
-  };
-
-  const request = createMockRequest({
-    body: JSON.stringify({
-      transcript: 'open settings',
-      context: { gameOver: false },
-    }),
-  });
-  const response = createMockResponse();
-
-  try {
-    await voiceScoreCommandHandler(request, response);
-  } finally {
-    if (originalApiKey === undefined) {
-      delete process.env.OPENROUTER_API_KEY;
-    } else {
-      process.env.OPENROUTER_API_KEY = originalApiKey;
-    }
-    if (originalAttempts === undefined) {
-      delete process.env.OPENROUTER_MAX_ATTEMPTS;
-    } else {
-      process.env.OPENROUTER_MAX_ATTEMPTS = originalAttempts;
-    }
-    global.fetch = originalFetch;
+test('older apps cannot send recordings or photos under the previous privacy notice', async () => {
+  for (const handler of [voiceScoreCommandHandler, require('../api/paper-game-photo.js')]) {
+    const response = createMockResponse();
+    await handler(createMockRequest({ headers: { 'x-rook-ai': '' } }), response);
+    assert.equal(response.statusCode, 409);
+    assert.match(response.body.error, /review the new AI notice/);
+    const preflight = createMockResponse();
+    await handler(createMockRequest({ method: 'OPTIONS' }), preflight);
+    assert.match(preflight.headers['access-control-allow-headers'], /X-Rook-AI/i);
   }
-
-  assert.equal(fetchCalls, 2);
-  assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.body.plan.actions, [{ type: 'openModal', target: 'settings' }]);
 });
 
 test('voice command endpoint does not expose provider error text', async () => {
   const originalApiKey = process.env.OPENROUTER_API_KEY;
-  const originalAttempts = process.env.OPENROUTER_MAX_ATTEMPTS;
   const originalFetch = global.fetch;
 
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
-  process.env.OPENROUTER_MAX_ATTEMPTS = '1';
   global.fetch = async () => ({
     ok: true,
     status: 200,
@@ -4100,8 +3868,6 @@ test('voice command endpoint does not expose provider error text', async () => {
   } finally {
     if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
     else process.env.OPENROUTER_API_KEY = originalApiKey;
-    if (originalAttempts === undefined) delete process.env.OPENROUTER_MAX_ATTEMPTS;
-    else process.env.OPENROUTER_MAX_ATTEMPTS = originalAttempts;
     global.fetch = originalFetch;
   }
 
@@ -4136,10 +3902,8 @@ test('voice command endpoint abandons a hung provider inside its time budget', a
 
   try {
     const pending = voiceScoreCommandHandler(request, response);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      while (fetchCalls <= attempt) await new Promise(resolve => setImmediate(resolve));
-      t.mock.timers.tick(8000);
-    }
+    while (!fetchCalls) await new Promise(resolve => setImmediate(resolve));
+    t.mock.timers.tick(8000);
     await pending;
   } finally {
     if (originalApiKey === undefined) delete process.env.OPENROUTER_API_KEY;
@@ -4148,12 +3912,12 @@ test('voice command endpoint abandons a hung provider inside its time budget', a
     console.error = originalConsoleError;
   }
 
-  assert.equal(fetchCalls, 2);
+  assert.equal(fetchCalls, 1);
   assert.equal(response.statusCode, 504);
   assert.deepEqual(response.body, { error: 'Voice planning took too long. Please try again.' });
 });
 
-test('voice command endpoint picks models that can read the recording and rotates them on retry', async () => {
+test('voice command endpoint uses one paid Ember request even if the provider fails', async () => {
   const savedEnv = ['OPENROUTER_API_KEY', 'OPENROUTER_MODEL', 'OPENROUTER_FALLBACK_MODELS'].map(name => [name, process.env[name]]);
   const originalFetch = global.fetch;
   const originalConsoleError = console.error;
@@ -4165,7 +3929,7 @@ test('voice command endpoint picks models that can read the recording and rotate
   const requested = [];
   global.fetch = async (_url, options) => {
     const body = JSON.parse(options.body);
-    requested.push([body.model, ...body.models]);
+    requested.push([body.model, ...(body.models || [])]);
     return { ok: false, status: 503, text: async () => JSON.stringify({ error: { message: 'overloaded' } }) };
   };
   const plan = async (mimeType) => {
@@ -4180,16 +3944,8 @@ test('voice command endpoint picks models that can read the recording and rotate
   };
 
   try {
-    // Every host reads WAV, so the steadiest host goes first and a retry moves on.
-    assert.deepEqual(await plan('audio/wav'), [
-      'xiaomi/mimo-v2.6-pro > mistralai/voxtral-small-24b-2507 > xiaomi/mimo-v2.6-flash',
-      'mistralai/voxtral-small-24b-2507 > xiaomi/mimo-v2.6-flash > xiaomi/mimo-v2.6-pro',
-    ]);
-    // A compressed recording from an older app version only goes to models whose hosts read it.
-    assert.deepEqual(await plan('audio/mp4'), [
-      'xiaomi/mimo-v2.6-flash > xiaomi/mimo-v2.6-pro',
-      'xiaomi/mimo-v2.6-pro > xiaomi/mimo-v2.6-flash',
-    ]);
+    assert.deepEqual(await plan('audio/wav'), ['meta/muse-ember-1.1']);
+    assert.deepEqual(await plan('audio/mp4'), ['meta/muse-ember-1.1']);
   } finally {
     savedEnv.forEach(([name, value]) => {
       if (value === undefined) delete process.env[name];
@@ -5362,13 +5118,13 @@ test('settings toggles use shared polished switch styling', () => {
   const css = readFileSync(path.join(repoRoot, 'css/app.css'), 'utf8');
   const settingsSource = readFileSync(path.join(repoRoot, 'js/modules/09-settings-validation-misc.js'), 'utf8');
 
-  assert.equal((htmlSource.match(/<span class="settings-switch">/g) || []).length, 6);
+  assert.equal((htmlSource.match(/<span class="settings-switch">/g) || []).length, 5);
   assert.match(htmlSource, /id="voiceSpokenRepliesToggle" class="settings-switch__input" checked/);
   assert.match(htmlSource, /id="experimentalFeaturesToggle"/);
   assert.match(htmlSource, /<label class="sheet-row" for="experimentalFeaturesToggle">[\s\S]*?>Experimental Features</);
-  assert.match(htmlSource, /id="voiceImprovementOptInContainer" class="hidden sheet-row-set"/);
-  assert.match(htmlSource, /id="voiceImprovementOptInToggle"/);
-  assert.match(settingsSource, /settingsContainer\.classList\.toggle\("hidden", !isExperimentalFeaturesEnabled\(\)\)/);
+  assert.match(htmlSource, /id="voiceSettingsContainer" class="hidden sheet-row-set"/);
+  assert.doesNotMatch(htmlSource, /voiceImprovementOptInToggle/);
+  assert.match(settingsSource, /voiceSettingsContainer/);
   assert.doesNotMatch(htmlSource, /peer-checked:after:translate-x-7/);
   assert.match(css, /\.settings-switch\s*\{/);
   assert.match(css, /width:\s*3rem;/);
@@ -5628,29 +5384,13 @@ test('settings exposes export and import game data controls in that order', () =
   assert.match(htmlSource, /id="gameDataTransferStatus"[^>]*role="status"[^>]*aria-live="polite"/);
 });
 
-test('voice improvement Firestore rules reject unexpected fields and edits, and let the owner delete', () => {
-  const rulesSource = readFileSync(path.join(repoRoot, 'firestore.rules'), 'utf8');
-  const firebaseSource = readFileSync(path.join(repoRoot, 'js/firebase-init.js'), 'utf8');
-  const htmlSource = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
-
-  assert.match(rulesSource, /match \/voiceImprovement\/\{userId\}\/samples\/\{sampleId\}/);
-  assert.match(rulesSource, /allow create: if request\.auth != null[\s\S]*request\.auth\.uid == userId[\s\S]*isValidVoiceImprovementSample\(\)/);
-  const sampleRules = rulesSource.match(/match \/voiceImprovement\/[\s\S]*?\n    \}/)[0];
+test('Firestore rejects all new feedback, including uploads from old clients', () => {
+  const rules = readFileSync(path.join(repoRoot, 'firestore.rules'), 'utf8');
+  const sampleRules = rules.match(/match \/voiceImprovement\/[\s\S]*?\n    \}/)[0];
+  assert.match(sampleRules, /allow create, update: if false;/);
   assert.match(sampleRules, /allow read, delete: if isSignedInOwner\(userId\);/);
-  assert.match(sampleRules, /allow update: if false;/);
-  assert.match(rulesSource, /data\.keys\(\)\.hasOnly\(/);
-  assert.match(rulesSource, /data\.schemaVersion == 2/);
-  assert.match(rulesSource, /data\.context\.keys\(\)\.hasOnly\(/);
-  assert.match(rulesSource, /data\.target\.keys\(\)\.hasOnly\(\['status', 'requiresConfirmation', 'actions'\]\)/);
-  assert.match(rulesSource, /data\.target\.actions\.size\(\) <= 5/);
-  assert.doesNotMatch(rulesSource, /audio|base64/i);
-  assert.match(firebaseSource, /if \(!isVoiceImprovementConsentEnabled\(\)\) return false/);
-  assert.match(firebaseSource, /experimentalFeaturesEnabled/);
-  assert.match(firebaseSource, /schemaVersion: 2/);
-  assert.doesNotMatch(firebaseSource, /sample\.audio|audioBase64/);
-  assert.match(htmlSource, /Optional and off by default/);
-  assert.match(htmlSource, /known player and team names are replaced/);
-  assert.match(htmlSource, /Avoid saying other private details/);
+  assert.doesNotMatch(readFileSync(path.join(repoRoot, 'js/firebase-init.js'), 'utf8'), /logVoiceImprovementSample|sanitizeVoiceImprovement/);
+  assert.doesNotMatch(readFileSync(path.join(repoRoot, 'index.html'), 'utf8'), /voiceImprovementConsentCheckbox|Share redacted/);
 });
 
 test('deleting shared voice feedback removes every sample of this account, or says it could not', async () => {
@@ -5735,14 +5475,11 @@ test('the voice prompt and Settings both say where a recording goes', () => {
   assert.match(prompt, /OpenRouter/);
   for (const text of [prompt, settingsNote]) {
     assert.match(text, /recording/);
-    assert.match(text, /outside AI service/);
+    assert.match(text, /AI providers/);
     assert.match(text, /[Pp]layer and team names/);
     assert.match(text, /saved games/);
-    assert.match(text, /not to store/);
-  }
-  // The promise about storing rests on this setting.
-  for (const file of ['api/voice-score-command.js', 'api/paper-game-photo.js']) {
-    assert.match(readFileSync(path.join(repoRoot, file), 'utf8'), /zdr: true/);
+    assert.match(text, /doesn’t save recordings, command text or photos/);
+    assert.match(text, /Providers may retain data/);
   }
 });
 
@@ -5865,6 +5602,7 @@ test('LLM and email endpoints refuse requests without a browser Origin and rate-
     }
     assert.equal(providerCalls, 0);
 
+    process.env.VERCEL_ENV = 'preview';
     // A preview deployment may call its own /api routes.
     const previewResponse = createMockResponse();
     await voiceHandler(createMockRequest({
@@ -5888,9 +5626,9 @@ test('LLM and email endpoints refuse requests without a browser Origin and rate-
       assert.equal(response.statusCode, 200);
     }
     assert.ok(limited, 'voice endpoint applies a per-client rate limit');
-    assert.equal(limited.attempt, 60);
+    assert.equal(limited.attempt, 30);
     assert.ok(Number(limited.response.headers['retry-after']) > 0);
-    assert.equal(providerCalls, 61);
+    assert.equal(providerCalls, 31);
 
     const otherClient = createMockResponse();
     await voiceHandler(createMockRequest({ body: voiceBody, headers: { 'x-forwarded-for': '203.0.113.10' } }), otherClient);
@@ -5906,13 +5644,12 @@ test('LLM and email endpoints refuse requests without a browser Origin and rate-
   }
 });
 
-test('paper game photo scans abandon a hung provider and treat in-band provider errors as retryable', async () => {
+test('paper game photo scans have a deadline and never rebill an in-band failure', async () => {
   const originalOpenRouterKey = process.env.OPENROUTER_API_KEY;
   const originalFetch = global.fetch;
   process.env.OPENROUTER_API_KEY = 'test-openrouter-key';
   const photoSource = readFileSync(path.join(repoRoot, 'api/paper-game-photo.js'), 'utf8');
-  assert.match(photoSource, /OPENROUTER_ATTEMPT_TIMEOUT_MS = 8000/);
-  assert.match(photoSource, /PHOTO_SCAN_TIME_BUDGET_MS = 17000/);
+  assert.match(photoSource, /OPENROUTER_ATTEMPT_TIMEOUT_MS = 12000/);
   assert.match(photoSource, /signal: controller\.signal/);
 
   const statuses = [];
@@ -5937,12 +5674,7 @@ test('paper game photo scans abandon a hung provider and treat in-band provider 
     const response = createMockResponse();
     await photoHandler(createMockRequest({ body, contentType: `multipart/form-data; boundary=${boundary}` }), response);
     assert.equal(response.statusCode, 502);
-    assert.equal(statuses.length, 2, 'an in-band provider error is retried once');
-    assert.deepEqual(
-      statuses,
-      ['xiaomi/mimo-v2.6-pro', 'xiaomi/mimo-v2.6-flash'],
-      'the retry starts with the next model instead of the one that just failed',
-    );
+    assert.deepEqual(statuses, ['meta/muse-ember-1.1']);
   } finally {
     global.fetch = originalFetch;
     if (originalOpenRouterKey === undefined) delete process.env.OPENROUTER_API_KEY;
@@ -7041,6 +6773,7 @@ test('a voice plan that asks a question or declines never runs the actions it ca
 
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   updateState({ ...DEFAULT_STATE, rounds: [], undoneRounds: [], usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'] });
   try {
@@ -7060,12 +6793,11 @@ test('a voice plan that asks a question or declines never runs the actions it ca
     assert.equal(await applyVoiceScorePlan({ status: 'execute', summary: 'Us bid 130 and made 140', actions: [scoreAction] }), true);
     assert.equal(getStateForTests().rounds.length, 1);
   } finally {
-    clearVoiceScoreConversation();
     updateState({ ...DEFAULT_STATE, rounds: [], undoneRounds: [] });
   }
 });
 
-const RULE_SETTING_KEYS = ['rookMustWinByBid', 'misdealHandlingEnabled', 'tableTalkPenaltyType', 'tableTalkPenaltyPoints', 'voiceImprovementOptIn'];
+const RULE_SETTING_KEYS = ['rookMustWinByBid', 'misdealHandlingEnabled', 'tableTalkPenaltyType', 'tableTalkPenaltyPoints'];
 
 test('loading or closing Settings stores nothing until a rule is actually changed', () => {
   const previousRaw = new Map(RULE_SETTING_KEYS.map(key => [key, localStorage.getItem(key)]));
@@ -7074,7 +6806,6 @@ test('loading or closing Settings stores nothing until a rule is actually change
   try {
     live.get('mustWinByBidToggle').checked = false;
     live.get('misdealHandlingToggle').checked = false;
-    live.get('voiceImprovementOptInToggle').checked = false;
     live.get('tableTalkPenaltySelect').value = 'setPoints';
     live.get('penaltyPointsInput').value = '180';
     live.get('customPenaltyPoints');
@@ -7506,6 +7237,7 @@ test('a cloud copy that is full says so once to a signed-in player and never to 
 async function withVoiceGameForTests(run) {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
+  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   resetGame();
   updateState({
@@ -7517,7 +7249,6 @@ async function withVoiceGameForTests(run) {
     await run();
   } finally {
     getPendingConfirmationForTests().cancel?.();
-    clearVoiceScoreConversation();
     resetGame();
     resetState();
   }

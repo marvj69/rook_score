@@ -1290,13 +1290,11 @@ test('voice actions require an explicit plan and the confirmation captured with 
   assert.equal(clicks, 1);
 });
 
-test('voice samples redact known library and historical team labels', () => {
+test('voice runtime contains no feedback collector or stored conversation', () => {
   const app = createRuntime(true);
   app.loadVoice();
-  const redacted = app.run(`redactVoiceImprovementText("Show Barn Birds and the Winter Final", buildVoiceImprovementIdentityMap({
-    statistics: { teams: [{ name: "Barn Birds", players: ["Ann", "Bo"] }] }, library: { completed: [{ name: "Winter Final" }] }
-  }))`);
-  assert.equal(redacted, 'Show team-1 and the saved game');
+  assert.equal(app.run('typeof recordVoiceImprovementSample'), 'undefined');
+  assert.equal(app.run('typeof getVoiceScoreConversation'), 'undefined');
 });
 
 test('legacy team migration creates independent own entries', () => {

@@ -6,15 +6,12 @@ const VOICE_SCORE_STATUS_MAX_TIMEOUT_MS = 12000;
 const VOICE_SCORE_PERMISSION_NOTICE_DELAY_MS = 300;
 const VOICE_SCORE_RECORDING_MAX_MS = 6500;
 const VOICE_SCORE_STREAM_IDLE_TIMEOUT_MS = 60000;
-// The server gives the planner 12 seconds; leave room for the upload on top.
+// The server gives the planner 8 seconds; leave room for the upload on top.
 const VOICE_SCORE_REQUEST_TIMEOUT_MS = 16000;
 const VOICE_SCORE_WARM_INTERVAL_MS = 60000;
 const VOICE_SCORE_AUDIO_BITS_PER_SECOND = 32000;
 const VOICE_SCORE_WAV_SAMPLE_RATE = 16000;
 const VOICE_SCORE_WAV_CONVERSION_TIMEOUT_MS = 2000;
-const VOICE_SCORE_CONVERSATION_MAX_MESSAGES = 6;
-// A clarification question is only worth replaying for a few minutes.
-const VOICE_SCORE_CONVERSATION_TTL_MS = 5 * 60 * 1000;
 const VOICE_SCORE_LIBRARY_CONTEXT_LIMIT = 10;
 const VOICE_SCORE_STATISTICS_CONTEXT_LIMIT = 100;
 const VOICE_SCORE_SPEECH_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}voiceSpokenReplies`;
@@ -34,8 +31,6 @@ let voiceScoreStatusTimer = null;
 let voiceScorePermissionNoticeTimer = null;
 let voiceScoreRecordingTimer = null;
 let voiceScoreStreamIdleTimer = null;
-let voiceScoreConversation = [];
-let voiceScoreConversationUpdatedAt = 0;
 let voiceScoreOperationId = 0;
 let voiceScoreRequestController = null;
 let voiceScoreHeldPointerId = null;
@@ -400,7 +395,6 @@ function normalizeVoiceScorePlan(plan) {
     summary: typeof candidate.summary === "string" ? candidate.summary : "",
     message: typeof candidate.message === "string" ? candidate.message : "",
     requiresConfirmation: actions.length > 0 && Boolean(candidate.requiresConfirmation || status === "confirm"),
-    heardText: String(candidate.heardText || "").trim().slice(0, 1000),
     actions,
     ...(typeof candidate.plannerModel === "string"
       ? { plannerModel: candidate.plannerModel.slice(0, 120) }
@@ -412,7 +406,7 @@ function normalizeVoiceScorePlan(plan) {
 }
 
 // Fills the aliases models commonly use (team for biddingTeam and back) and the
-// default enterBidderPoints, for execution and training samples alike.
+// default enterBidderPoints, for execution.
 function normalizeVoiceScoreActionAliases(action) {
   const fields = VOICE_TOOLS.actions[action?.type] || [];
   const given = VOICE_TOOLS.withoutBlankFields(action);
@@ -429,348 +423,6 @@ function readVoiceScoreNumber(value) {
   if (typeof value === "number") return value;
   if (typeof value === "string" && value.trim()) return Number(value);
   return NaN;
-}
-
-// --- Voice improvement samples ---
-function getVoiceScoreStatisticsTeamPlayers(team) {
-  return Array.isArray(team) ? team : Array.isArray(team?.players) ? team.players : [];
-}
-
-function buildVoiceImprovementIdentityMap(context = getVoiceScoreAppContext(), actions = []) {
-  const playerTokensByName = new Map();
-  const playerNamesByToken = new Map();
-  const teamReplacements = [];
-  const addPlayer = (value) => {
-    const cleanValue = sanitizePlayerName(value);
-    const normalized = cleanValue.toLowerCase();
-    if (!cleanValue || playerTokensByName.has(normalized)) {
-      return playerTokensByName.get(normalized) || "";
-    }
-    const token = `Player ${playerTokensByName.size + 1}`;
-    playerTokensByName.set(normalized, token);
-    playerNamesByToken.set(token, cleanValue);
-    return token;
-  };
-
-  [
-    ...(context.teams?.us?.players || []),
-    ...(context.teams?.dem?.players || []),
-    ...(Array.isArray(context.dealers) ? context.dealers : []),
-    context.currentDealer,
-  ].forEach(addPlayer);
-  (context.statistics?.players || []).forEach(player => addPlayer(typeof player === "string" ? player : player?.name));
-
-  const teamEntityKeys = new Map();
-  const statisticsTeams = [];
-  (context.statistics?.teams || []).slice(0, VOICE_SCORE_STATISTICS_CONTEXT_LIMIT).forEach((team, index) => {
-    const names = getVoiceScoreStatisticsTeamPlayers(team);
-    const players = names.map(addPlayer).filter(Boolean).slice(0, 2);
-    const safeKey = `team-${index + 1}`;
-    const label = sanitizePlayerName(team?.name);
-    if (label) teamReplacements.push({ value: label, replacement: safeKey });
-    if (names.length) {
-      teamEntityKeys.set(buildTeamKey(names), safeKey);
-      teamEntityKeys.set(names.map(name => sanitizePlayerName(name).toLowerCase()).join(TEAM_KEY_SEPARATOR), safeKey);
-    }
-    statisticsTeams.push({ key: safeKey, players });
-  });
-
-  actions.forEach(action => {
-    [
-      ...(Array.isArray(action?.dealers) ? action.dealers : []),
-      ...(Array.isArray(action?.usPlayers) ? action.usPlayers : []),
-      ...(Array.isArray(action?.demPlayers) ? action.demPlayers : []),
-      action?.firstDealer,
-    ].forEach(addPlayer);
-  });
-
-  for (const game of [...(context.library?.completed || []), ...(context.library?.freezer || [])]) {
-    for (const [value, replacement] of [[game.us, "Us team"], [game.dem, "Dem team"], [game.name, "saved game"]]) {
-      const label = sanitizePlayerName(value);
-      if (label && !/^(us|dem)$/i.test(label)) teamReplacements.push({ value: label, replacement });
-    }
-  }
-
-  [
-    { value: context.teams?.us?.label, replacement: "Us team" },
-    { value: context.teams?.dem?.label, replacement: "Dem team" },
-  ].forEach(({ value, replacement }) => {
-    const cleanValue = sanitizePlayerName(value);
-    if (cleanValue && !/^(us|dem)$/i.test(cleanValue)) {
-      teamReplacements.push({ value: cleanValue, replacement });
-    }
-  });
-
-  const replacements = [
-    ...teamReplacements,
-    ...Array.from(playerTokensByName.entries()).map(([normalized, replacement]) => ({
-      value: playerNamesByToken.get(replacement) || normalized,
-      replacement,
-    })),
-  ].sort((left, right) => right.value.length - left.value.length);
-
-  return {
-    replacements,
-    playerTokensByName,
-    teamEntityKeys,
-    knownPlayers: Array.from(playerNamesByToken.keys()).slice(0, 100),
-    statisticsTeams,
-  };
-}
-
-function redactVoiceImprovementText(text, identityMap) {
-  let redacted = String(text || "")
-    .trim()
-    .slice(0, 1000)
-    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[email]")
-    .replace(/\b(?:\+?1[\s.-]?)?(?:\(?\d{3}\)?[\s.-]?)\d{3}[\s.-]?\d{4}\b/g, "[phone]");
-
-  identityMap.replacements.forEach(({ value, replacement }) => {
-    // Whole words only, so "Al" never rewrites "Alice" or "total".
-    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    redacted = redacted.replace(
-      new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"),
-      (_match, lead) => `${lead}${replacement}`,
-    );
-  });
-  return redacted.trim().slice(0, 1000);
-}
-
-function redactVoiceImprovementPrompt(prompt) {
-  return redactVoiceImprovementText(
-    prompt,
-    buildVoiceImprovementIdentityMap(getVoiceScoreAppContext()),
-  );
-}
-
-function getVoiceImprovementPlayerToken(value, identityMap) {
-  const normalized = sanitizePlayerName(value).toLowerCase();
-  return identityMap.playerTokensByName.get(normalized) || "";
-}
-
-function sanitizeVoiceImprovementNumber(value) {
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
-function sanitizeVoiceImprovementEntityKey(action, identityMap) {
-  const rawKey = String(action.entityKey || "").trim().toLowerCase();
-  if (!rawKey) return undefined;
-  if (action.entityMode === "teams" || action.statsView === "teams" || rawKey.includes(TEAM_KEY_SEPARATOR)) {
-    return identityMap.teamEntityKeys.get(rawKey)
-      || identityMap.teamEntityKeys.get(buildTeamKey(rawKey.split(TEAM_KEY_SEPARATOR)));
-  }
-  const token = identityMap.playerTokensByName.get(rawKey);
-  return token ? `player-${token.replace("Player ", "")}` : undefined;
-}
-
-// Copies one registry field into a training sample, replacing names with
-// placeholders and dropping anything that doesn't fit the field's kind.
-function sanitizeVoiceImprovementField(name, action, identityMap) {
-  const field = VOICE_TOOLS.fields[name];
-  const value = action[name];
-  if (field.kind === "enum") return field.schema.enum.includes(value) ? value : undefined;
-  if (field.kind === "number") return sanitizeVoiceImprovementNumber(value) ?? undefined;
-  if (field.kind === "boolean") return typeof value === "boolean" ? value : undefined;
-  if (field.kind === "color") return /^#[0-9a-f]{6}$/i.test(value || "") ? value.toLowerCase() : undefined;
-  if (field.kind === "player") return getVoiceImprovementPlayerToken(value, identityMap) || undefined;
-  if (field.kind === "text") {
-    return typeof value === "string" ? redactVoiceImprovementText(value, identityMap).slice(0, 100) : undefined;
-  }
-  if (field.kind === "entityKey") return sanitizeVoiceImprovementEntityKey(action, identityMap);
-  if (field.kind === "settingValue") {
-    if (typeof value === "boolean") return value;
-    if (sanitizeVoiceImprovementNumber(value) !== null) return Number(value);
-    return value === "loseBid" || value === "setPoints" ? value : undefined;
-  }
-  const list = (Array.isArray(value) ? value : []).slice(0, field.schema.maxItems);
-  const safeList = field.kind === "players"
-    ? list.map(item => getVoiceImprovementPlayerToken(item, identityMap)).filter(Boolean)
-    : list.map(Number).filter(Number.isFinite);
-  return safeList.length ? safeList : undefined;
-}
-
-function sanitizeVoiceImprovementAction(action, identityMap) {
-  if (!action || !VOICE_SCORE_ACTION_TYPES.has(action.type)) return null;
-  const source = normalizeVoiceScoreActionAliases(action);
-  const safe = { type: action.type };
-  VOICE_TOOLS.actions[action.type].forEach(name => {
-    const value = sanitizeVoiceImprovementField(name, source, identityMap);
-    if (value !== undefined) safe[name] = value;
-  });
-  return safe;
-}
-
-function sanitizeVoiceImprovementRound(round) {
-  const safe = {};
-  ["roundIndex", "bidAmount", "usPoints", "demPoints"].forEach(key => {
-    const number = sanitizeVoiceImprovementNumber(round?.[key]);
-    if (number !== null) safe[key] = number;
-  });
-  if (round?.biddingTeam === "us" || round?.biddingTeam === "dem") {
-    safe.biddingTeam = round.biddingTeam;
-  }
-  safe.runningTotals = sanitizeTotals(round?.runningTotals);
-  return safe;
-}
-
-function sanitizeVoiceImprovementContext(context, identityMap) {
-  const biddingTeam = context.biddingTeam === "us" || context.biddingTeam === "dem"
-    ? context.biddingTeam
-    : "";
-  const bidAmount = sanitizeVoiceImprovementNumber(context.bidAmount);
-  const currentDealer = getVoiceImprovementPlayerToken(context.currentDealer, identityMap);
-  const openPanels = (Array.isArray(context.ui?.openPanels) ? context.ui.openPanels : [])
-    .filter(value => typeof value === "string" && /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(value))
-    .slice(0, 20);
-  const sanitizeLibraryIndexes = (entries) => (Array.isArray(entries) ? entries : [])
-    .map(entry => Number(entry?.index))
-    .filter(value => Number.isInteger(value) && value >= 0)
-    .slice(0, 20);
-  const teamPlayerTokens = players => (players || [])
-    .map(value => getVoiceImprovementPlayerToken(value, identityMap))
-    .filter(Boolean)
-    .slice(0, 2);
-
-  return {
-    teams: {
-      us: { label: "Us team", players: teamPlayerTokens(context.teams?.us?.players) },
-      dem: { label: "Dem team", players: teamPlayerTokens(context.teams?.dem?.players) },
-    },
-    knownPlayers: identityMap.knownPlayers,
-    totals: sanitizeTotals(context.totals),
-    roundNumber: Math.max(1, Math.trunc(Number(context.roundNumber) || 1)),
-    gameOver: Boolean(context.gameOver),
-    winner: context.winner === "us" || context.winner === "dem" ? context.winner : "",
-    biddingTeam,
-    hasActiveBid: Boolean(biddingTeam && bidAmount !== null && bidAmount !== 0),
-    bidAmount: bidAmount === null ? 0 : bidAmount,
-    enterBidderPoints: Boolean(context.enterBidderPoints),
-    dealers: (Array.isArray(context.dealers) ? context.dealers : [])
-      .map(value => getVoiceImprovementPlayerToken(value, identityMap))
-      .filter(Boolean)
-      .slice(0, 4),
-    currentDealer,
-    misdealCount: Math.max(0, Math.trunc(Number(context.misdealCount) || 0)),
-    undoneRoundsCount: Math.max(0, Math.trunc(Number(context.undoneRoundsCount) || 0)),
-    recentRounds: (Array.isArray(context.recentRounds) ? context.recentRounds : [])
-      .slice(-5)
-      .map(sanitizeVoiceImprovementRound),
-    bidPresets: (Array.isArray(context.bidPresets) ? context.bidPresets : [])
-      .map(Number)
-      .filter(Number.isFinite)
-      .slice(0, 12),
-    library: {
-      completedIndexes: sanitizeLibraryIndexes(context.library?.completed),
-      freezerIndexes: sanitizeLibraryIndexes(context.library?.freezer),
-    },
-    statistics: {
-      playerTokens: (context.statistics?.players || [])
-        .map(player => getVoiceImprovementPlayerToken(typeof player === "string" ? player : player?.name, identityMap))
-        .filter(Boolean)
-        .slice(0, 100),
-      teams: identityMap.statisticsTeams,
-    },
-    ui: {
-      menuOpen: Boolean(context.ui?.menuOpen),
-      openPanels,
-    },
-    settings: {
-      mustWinByBid: Boolean(context.settings?.mustWinByBid),
-      misdealHandling: Boolean(context.settings?.misdealHandling),
-      proMode: Boolean(context.settings?.proMode),
-      experimentalFeatures: Boolean(context.settings?.experimentalFeatures),
-      tableTalkPenaltyType: context.settings?.tableTalkPenaltyType === "loseBid"
-        ? "loseBid"
-        : "setPoints",
-      tableTalkPenaltyPoints: Number(context.settings?.tableTalkPenaltyPoints) || 180,
-    },
-  };
-}
-
-function createVoiceImprovementSnapshot(plan, context = getVoiceScoreAppContext()) {
-  const normalizedPlan = normalizeVoiceScorePlan(plan);
-  const identityMap = buildVoiceImprovementIdentityMap(context, normalizedPlan.actions);
-  return {
-    normalizedPlan,
-    identityMap,
-    context: sanitizeVoiceImprovementContext(context, identityMap),
-  };
-}
-
-function buildVoiceImprovementSample(plan, outcome, snapshot = null) {
-  const prepared = snapshot || createVoiceImprovementSnapshot(plan);
-  const { normalizedPlan, identityMap } = prepared;
-  const prompt = redactVoiceImprovementText(normalizedPlan.heardText, identityMap);
-  if (!prompt) return null;
-
-  return {
-    prompt,
-    context: prepared.context,
-    target: {
-      status: normalizedPlan.status,
-      requiresConfirmation: Boolean(normalizedPlan.requiresConfirmation),
-      actions: normalizedPlan.actions
-        .map(action => sanitizeVoiceImprovementAction(action, identityMap))
-        .filter(Boolean)
-        .slice(0, 5),
-    },
-    outcome: String(outcome || "failed").slice(0, 40),
-    model: String(normalizedPlan.plannerModel || "unknown").slice(0, 120),
-    revision: String(normalizedPlan.plannerRevision || "unknown").slice(0, 80),
-    appVersion: String(APP_VERSION || "").slice(0, 40),
-  };
-}
-
-function recordVoiceImprovementSample(plan, outcome, snapshot = null) {
-  if (!isExperimentalFeaturesEnabled()
-      || !isVoiceImprovementOptedIn()
-      || typeof window.logVoiceImprovementSample !== "function") {
-    return false;
-  }
-  const sample = buildVoiceImprovementSample(plan, outcome, snapshot);
-  if (!sample) return false;
-
-  Promise.resolve(window.logVoiceImprovementSample(sample))
-    .catch(error => console.warn("Voice improvement sample was not saved.", error));
-  return true;
-}
-
-// --- Conversation memory ---
-function getVoiceScoreConversation() {
-  if (voiceScoreConversation.length && Date.now() - voiceScoreConversationUpdatedAt > VOICE_SCORE_CONVERSATION_TTL_MS) {
-    clearVoiceScoreConversation();
-  }
-  return voiceScoreConversation.map(message => ({ ...message }));
-}
-
-function clearVoiceScoreConversation() {
-  voiceScoreConversation = [];
-  voiceScoreConversationUpdatedAt = 0;
-}
-
-// Keeps clarification questions and answers so a short follow-up ("Carol",
-// "and theirs?") can finish the same request. Any action clears the memory.
-function updateVoiceScoreConversation(plan, transcript) {
-  const normalizedPlan = normalizeVoiceScorePlan(plan);
-  if (normalizedPlan.status !== "clarify" && normalizedPlan.status !== "answer") {
-    clearVoiceScoreConversation();
-    return getVoiceScoreConversation();
-  }
-
-  const cleanTranscript = String(transcript || "").trim().slice(0, 1000);
-  const reply = String(normalizedPlan.message || normalizedPlan.summary || "Say that another way.")
-    .trim()
-    .slice(0, 1000);
-  if (!cleanTranscript || !reply) return getVoiceScoreConversation();
-
-  voiceScoreConversation = [
-    ...voiceScoreConversation,
-    { role: "user", content: cleanTranscript },
-    { role: "assistant", content: reply },
-  ].slice(-VOICE_SCORE_CONVERSATION_MAX_MESSAGES);
-  voiceScoreConversationUpdatedAt = Date.now();
-  return getVoiceScoreConversation();
 }
 
 function decodeVoiceScoreAudioData(context, encodedAudio) {
@@ -866,17 +518,19 @@ function getVoiceScoreAudioFilename(mimeType) {
 
 // input is recorded audio ({ audioBlob }) or, for testing, a text transcript.
 async function requestVoiceScoreActionPlan(input, options = {}) {
+  // A cached app may load this lazy bundle after an update.
+  if (getLocalStorage("localOnly:emberDisclosureV1", false) !== true) {
+    throw new Error("Review the voice and photo notice in Settings first.");
+  }
   const { context = getVoiceScoreAppContext(), signal } = options || {};
-  const conversation = getVoiceScoreConversation();
   const transcript = (typeof input === "string" ? input : String(input?.transcript || "")).trim();
   const audioBlob = typeof input?.audioBlob?.size === "number" ? input.audioBlob : null;
-  const headers = { Accept: "application/json" };
+  const headers = { Accept: "application/json", "X-Rook-AI": "ember-v1" };
   let body;
 
   if (audioBlob && typeof FormData === "function") {
     body = new FormData();
     body.append("context", JSON.stringify(context));
-    body.append("conversation", JSON.stringify(conversation));
     if (transcript) body.append("transcript", transcript);
     body.append(
       "audio",
@@ -885,7 +539,7 @@ async function requestVoiceScoreActionPlan(input, options = {}) {
     );
   } else {
     headers["Content-Type"] = "application/json";
-    body = JSON.stringify({ context, conversation, ...(transcript ? { transcript } : {}) });
+    body = JSON.stringify({ context, ...(transcript ? { transcript } : {}) });
   }
 
   const response = await fetch(getVoiceScoreCommandUrl(), {
@@ -1946,6 +1600,7 @@ function endVoiceScoreHold(inputType, inputId = null) {
 
 function renderVoiceScoreControls() {
   if (!isExperimentalFeaturesEnabled()) return "";
+  if (!isVoiceExperimentalOnboardingComplete()) return "";
   const toneClass = voiceScoreStatusTone === "error"
     ? "text-red-200"
     : voiceScoreStatusTone === "success"
@@ -2051,22 +1706,15 @@ function initializeVoiceScoreControls() {
 
 async function applyVoiceScorePlan(plan, context = null, confirmationButton = getVoiceScoreConfirmationButton()) {
   const normalizedPlan = normalizeVoiceScorePlan(plan);
-  const improvementSnapshot = createVoiceImprovementSnapshot(normalizedPlan, context || undefined);
-  updateVoiceScoreConversation(normalizedPlan, normalizedPlan.heardText);
   const reply = normalizedPlan.message || normalizedPlan.summary;
 
   if (normalizedPlan.status === "answer" && reply) {
     reportVoiceScoreOutcome(reply, "info");
-    recordVoiceImprovementSample(normalizedPlan, "answered", improvementSnapshot);
     return true;
   }
 
   if (!normalizedPlan.actions.length) {
     reportVoiceScoreOutcome(reply || "Sorry, I didn't catch that. Please try again.", normalizedPlan.status === "clarify" ? "info" : "error");
-    const outcome = normalizedPlan.status === "clarify" || normalizedPlan.status === "unsupported"
-      ? normalizedPlan.status
-      : "failed";
-    recordVoiceImprovementSample(normalizedPlan, outcome, improvementSnapshot);
     return false;
   }
 
@@ -2095,11 +1743,9 @@ async function applyVoiceScorePlan(plan, context = null, confirmationButton = ge
         || "Done.";
       reportVoiceScoreOutcome(successMessage, awaitingAnswer ? "info" : "success");
       emitRookEvent("voice_score_command", getRookGameEventParams(state, { source: "voice_llm" }));
-      recordVoiceImprovementSample(normalizedPlan, "success", improvementSnapshot);
       return true;
     } catch (error) {
       reportVoiceScoreOutcome(error.message || "Voice action failed.", "error");
-      recordVoiceImprovementSample(normalizedPlan, "failed", improvementSnapshot);
       return false;
     }
   };
@@ -2115,7 +1761,6 @@ async function applyVoiceScorePlan(plan, context = null, confirmationButton = ge
       () => {
         closeConfirmationModal();
         setVoiceScoreStatus("Canceled.", "info");
-        recordVoiceImprovementSample(normalizedPlan, "cancelled", improvementSnapshot);
       },
       { title: "Confirm voice command", confirmLabel: "Apply", icon: "mic" }
     );
@@ -2129,6 +1774,7 @@ async function applyVoiceScorePlan(plan, context = null, confirmationButton = ge
 
 function startVoiceScoreEntry() {
   if (!isExperimentalFeaturesEnabled()) return false;
+  if (!isVoiceExperimentalOnboardingComplete()) return false;
   if (voiceScoreMode) return false;
   return startRecordedVoiceScoreEntry();
 }

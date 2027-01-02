@@ -162,7 +162,6 @@ const ROOK_APP_STORAGE_KEYS = new Set([
   "tableTalkPenaltyType",
   "tableTalkPenaltyPoints",
   "experimentalFeaturesEnabled",
-  "voiceImprovementOptIn",
   "probabilityPersonalizationV1",
   "darkModeEnabled",
   "removedGames",
@@ -250,6 +249,7 @@ const SET_ASIDE_GAMES_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}setAsideGames`;
 // a table being played on this device alone. A backup is a file people pass
 // around, and restoring one must not end a game in progress.
 const DEVICE_BOOKKEEPING_STORAGE_KEYS = new Set([
+  VOICE_EXPERIMENTAL_ONBOARDING_KEY,
   GAME_DATA_RESET_DEVICE_KEY,
   GAME_DATA_RESET_MARKERS_KEY,
   DELETED_GAME_DATA_RECOVERY_KEY,

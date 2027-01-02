@@ -163,6 +163,7 @@ function setPaperGamePhotoBusy(isBusy) {
 }
 
 function updatePaperGamePhotoExperimentUI(isEnabled = isExperimentalFeaturesEnabled()) {
+  isEnabled = isEnabled && isVoiceExperimentalOnboardingComplete();
   const container = document.getElementById("resumePaperPhotoContainer");
   if (container) container.classList.toggle("hidden", !isEnabled);
   if (!isEnabled) cancelPaperGamePhotoScan();
@@ -179,7 +180,7 @@ function resetPaperGamePhotoUI() {
 }
 
 function triggerPaperGamePhotoInput() {
-  if (!isExperimentalFeaturesEnabled()) {
+  if (!isExperimentalFeaturesEnabled() || !isVoiceExperimentalOnboardingComplete()) {
     setPaperGamePhotoStatus("Turn on Experimental Features in Settings to use photo import.", "error");
     return false;
   }
@@ -248,11 +249,12 @@ async function preparePaperGamePhoto(file) {
 }
 
 async function requestPaperGamePhotoScan(photoBlob, signal) {
+  if (!isVoiceExperimentalOnboardingComplete()) throw new Error("Review the voice and photo notice in Settings first.");
   const body = new FormData();
   body.append("photo", photoBlob, "rook-paper-score.jpg");
   const response = await fetch(getPaperGamePhotoUrl(), {
     method: "POST",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", "X-Rook-AI": "ember-v1" },
     body,
     signal,
   });
@@ -317,7 +319,7 @@ async function handlePaperGamePhotoSelected(input) {
   const file = input?.files?.[0];
   if (input) input.value = "";
   if (!file) return false;
-  if (!isExperimentalFeaturesEnabled()) {
+  if (!isExperimentalFeaturesEnabled() || !isVoiceExperimentalOnboardingComplete()) {
     setPaperGamePhotoStatus("Turn on Experimental Features in Settings to use photo import.", "error");
     return false;
   }
