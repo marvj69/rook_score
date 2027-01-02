@@ -127,8 +127,6 @@ function initializeRookApp() {
     freezerUrl.searchParams.delete("playedFreezer");
     window.history.replaceState(window.history.state, "", freezerUrl);
     openSavedGamesModal("freezer");
-  } else {
-    maybePromptForVoiceExperimentalOnboarding();
   }
 
   // These two used to be saved only when Settings was closed, so a toggle followed by a closed app lost it.
@@ -197,7 +195,6 @@ function initializeRookApp() {
 	    dealerPairSelectionModal: cancelDealerPairSelection,
 	    zeroPointsModal: () => closeModal("zeroPointsModal"),
 	    rematchDealerModal: () => closeRematchDealerModal(true),
-	    voiceExperimentalOnboardingModal: cancelVoiceExperimentalOnboarding,
 	    deleteGameDataModal: closeDeleteGameDataModal,
 	    accountGamesModal: () => window.cancelAccountGamesDialog?.(),
 	  };
@@ -437,8 +434,6 @@ if (typeof window !== 'undefined') {
     startVoiceScoreEntry: loadedVoiceScoreRuntime?.startVoiceScoreEntry || startLazyVoiceScoreEntry,
     stopVoiceScoreEntry: loadedVoiceScoreRuntime?.stopVoiceScoreEntry || stopLoadedVoiceScoreEntry,
     requestVoiceScoreActionPlan: loadedVoiceScoreRuntime?.requestVoiceScoreActionPlan || requestLazyVoiceScoreActionPlan,
-    requestVoiceScoreMicrophonePermission: loadedVoiceScoreRuntime?.requestVoiceScoreMicrophonePermission
-      || requestLazyVoiceScoreMicrophonePermission,
     openBugReportModal,
     closeBugReportModal,
     handleBugReportSubmit,
@@ -646,7 +641,7 @@ if (typeof module !== 'undefined' && module.exports) {
     probabilityScore,
     patchVoiceScoreControls,
     updateExperimentalFeaturesUI,
-    cancelVoiceExperimentalOnboarding,
+    toggleExperimentalFeatures,
     recalcRunningTotals,
     computeGameOutcomeFromRounds,
     startVoiceScoreEntry,
@@ -657,11 +652,8 @@ if (typeof module !== 'undefined' && module.exports) {
     getVoiceScoreRecorderOptions,
     shouldPreferRecordedVoiceScoreEntry,
     requestVoiceScoreActionPlan,
-    requestVoiceScoreMicrophonePermission,
     cancelVoiceScoreEntry,
     isExperimentalFeaturesEnabled,
-    isVoiceExperimentalOnboardingComplete,
-    continueVoiceExperimentalOnboarding,
     renderVoiceScoreControls,
     getVoiceScoreAppContext,
     getVoiceScoreActionTypes,

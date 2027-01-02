@@ -48,7 +48,7 @@ const {
   probabilityScore,
   patchVoiceScoreControls,
   updateExperimentalFeaturesUI,
-  cancelVoiceExperimentalOnboarding,
+  toggleExperimentalFeatures,
   ROOK_APP_STORAGE_KEYS,
   isRookAppStorageKey,
   isCloudSyncStorageKey,
@@ -153,12 +153,9 @@ const {
   getVoiceScoreRecorderOptions,
   shouldPreferRecordedVoiceScoreEntry,
   requestVoiceScoreActionPlan,
-  requestVoiceScoreMicrophonePermission,
   cancelVoiceScoreEntry,
   stopVoiceScoreEntry,
   isExperimentalFeaturesEnabled,
-  isVoiceExperimentalOnboardingComplete,
-  continueVoiceExperimentalOnboarding,
   renderVoiceScoreControls,
   getVoiceScoreAppContext,
   getVoiceScoreActionTypes,
@@ -1446,7 +1443,6 @@ function withFakeSpeech(callback) {
 test('voice plans that say to act without a runnable action ask again instead of crashing', async () => {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   const plan = {
     status: 'execute',
     summary: 'Tell the score',
@@ -1465,7 +1461,6 @@ test('voice plans that say to act without a runnable action ask again instead of
 test('voice answers are read-only, spoken aloud and never added to a conversation', async () => {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   updateState({ rounds: [], gameOver: false });
 
   await withFakeSpeech(async spoken => {
@@ -1499,7 +1494,6 @@ test('spoken voice replies default on and can be switched off', async () => {
 test('replaceLastRound swaps the most recent hand for the corrected one', async () => {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   updateState({
     ...DEFAULT_STATE,
@@ -1543,7 +1537,6 @@ test('replaceLastRound swaps the most recent hand for the corrected one', async 
 test('voice editRound changes the round instead of only saying it did', async () => {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   updateState({ ...DEFAULT_STATE, rounds: [], undoneRounds: [], usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'] });
   assert.equal(await applyVoiceScorePlan({
@@ -1677,7 +1670,6 @@ test('turning Experimental Features off, even by a cloud merge, stops the voice 
   window.__rookVoiceScoreRuntime = { initializeVoiceScoreControls() {}, cancelVoiceScoreEntry() { cancelled += 1; return true; } };
   try {
     resetState();
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateExperimentalFeaturesUI(true);
     updateExperimentalFeaturesUI(false);
     assert.equal(cancelled, 1, 'the merged "off" reaches the runtime');
@@ -1692,27 +1684,21 @@ test('turning Experimental Features off, even by a cloud merge, stops the voice 
   }
 });
 
-test('Experimental Features that were already on before the voice walkthrough get the microphone when it is finished', async () => {
+test('existing users with Experimental Features enabled get voice controls immediately', async () => {
   let initialised = 0;
   const previousRuntime = window.__rookVoiceScoreRuntime;
   window.__rookVoiceScoreRuntime = {
     initializeVoiceScoreControls() { initialised += 1; },
     cancelVoiceScoreEntry() { return true; },
-    requestVoiceScoreMicrophonePermission: async () => true,
   };
   const settle = () => new Promise(resolve => setImmediate(resolve));
   try {
     resetState();
     updateExperimentalFeaturesUI(false);
-    // Launch for the people who switched it on before the walkthrough existed: on, but never walked through.
     localStorage.setItem('experimentalFeaturesEnabled', 'true');
     updateExperimentalFeaturesUI(isExperimentalFeaturesEnabled());
     await settle();
-    assert.equal(initialised, 0, 'the runtime refuses to start before the walkthrough, so nothing was started');
-
-    assert.equal(await continueVoiceExperimentalOnboarding(), true);
-    await settle();
-    assert.equal(initialised, 1, 'finishing the walkthrough starts it');
+    assert.equal(initialised, 1);
 
     updateExperimentalFeaturesUI(true);
     await settle();
@@ -1720,29 +1706,6 @@ test('Experimental Features that were already on before the voice walkthrough ge
   } finally {
     window.__rookVoiceScoreRuntime = previousRuntime;
     updateExperimentalFeaturesUI(false);
-    resetState();
-  }
-});
-
-test('cancelling while the microphone prompt is open keeps a late "yes" from enabling the feature', async () => {
-  resetState();
-  let allow;
-  const pendingPermission = new Promise(resolve => { allow = resolve; });
-  const previousRuntime = window.__rookVoiceScoreRuntime;
-  window.__rookVoiceScoreRuntime = {
-    initializeVoiceScoreControls() {},
-    cancelVoiceScoreEntry() { return true; },
-    requestVoiceScoreMicrophonePermission: () => pendingPermission,
-  };
-  try {
-    const attempt = continueVoiceExperimentalOnboarding();
-    cancelVoiceExperimentalOnboarding();
-    allow(true);
-    assert.equal(await attempt, false);
-    assert.equal(isExperimentalFeaturesEnabled(), false);
-    assert.equal(isVoiceExperimentalOnboardingComplete(), false);
-  } finally {
-    window.__rookVoiceScoreRuntime = previousRuntime;
     resetState();
   }
 });
@@ -2190,7 +2153,6 @@ test('browser paper game photo scan uploads binary multipart image data', async 
 
   try {
     window.location.hostname = 'rook-score.vercel.app';
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     const photoBlob = new Blob(['compressed-score-sheet'], { type: 'image/jpeg' });
     const scan = await requestPaperGamePhotoScan(photoBlob);
 
@@ -2475,7 +2437,6 @@ test('voice score plan normalization keeps only supported actions', () => {
 test('a clarification does not resend the previous command or reply', async () => {
   const originalFetch = global.fetch;
   const bodies = [];
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   global.fetch = async (_url, options) => {
     bodies.push(JSON.parse(options.body));
     return { ok: true, json: async () => ({ plan: { status: 'clarify', message: 'Which dealer?', heardText: 'private phrase', actions: [] } }) };
@@ -2715,7 +2676,6 @@ test('cancelled voice entries fully release their MediaRecorder sessions', async
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -2792,7 +2752,6 @@ test('rapid taps cannot open overlapping microphone streams while permission is 
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -2860,7 +2819,6 @@ test('voice entry defers the permission notice so approved microphones start wit
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -2937,7 +2895,6 @@ test('releasing voice entry stops the active recording', async () => {
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -3020,7 +2977,6 @@ test('completed voice entry reuses a muted microphone stream for an instant next
     };
     window.MediaRecorder = FakeMediaRecorder;
     setLocalStorage('experimentalFeaturesEnabled', true);
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     updateState({ gameOver: false });
     cancelVoiceScoreEntry();
 
@@ -3144,91 +3100,32 @@ test('experimental features are disabled by default and gate voice controls', ()
   assert.equal(renderVoiceScoreControls(), '');
 
   setLocalStorage('experimentalFeaturesEnabled', true);
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
 
   assert.equal(isExperimentalFeaturesEnabled(), true);
   assert.match(renderVoiceScoreControls(), /data-voice-score-entry="true"/);
 });
 
-test('the old privacy notice and sharing preference do not enable the new AI tools', () => {
+test('Experimental Features enables voice and photos without a popup or microphone request', async () => {
   resetState();
-  localStorage.setItem('localOnly:voiceExperimentalOnboardingCompleted', 'true');
-  localStorage.setItem('voiceImprovementOptIn', 'true');
-  assert.equal(isVoiceExperimentalOnboardingComplete(), false);
-  setLocalStorage('experimentalFeaturesEnabled', true);
-  assert.equal(renderVoiceScoreControls(), '');
-  assert.equal(startVoiceScoreEntry(), false);
-  assert.equal(isRookAppStorageKey('voiceImprovementOptIn'), false);
-});
-
-test('microphone onboarding permission check immediately releases every track', async () => {
-  const originalMediaDevices = navigator.mediaDevices;
-  let stoppedTracks = 0;
-  navigator.mediaDevices = {
-    getUserMedia: async constraints => {
-      assert.equal(constraints.audio.channelCount.ideal, 1);
-      return {
-        getTracks: () => [
-          { stop: () => { stoppedTracks += 1; } },
-          { stop: () => { stoppedTracks += 1; } },
-        ],
-      };
-    },
-  };
-
+  const runtime = window.__rookVoiceScoreRuntime;
+  const media = navigator.mediaDevices;
+  let requests = 0;
+  navigator.mediaDevices = { getUserMedia() { requests++; throw new Error('denied'); } };
+  window.__rookVoiceScoreRuntime = { initializeVoiceScoreControls() {}, cancelVoiceScoreEntry() {} };
   try {
-    assert.equal(await requestVoiceScoreMicrophonePermission(), true);
-    assert.equal(stoppedTracks, 2);
-  } finally {
-    if (originalMediaDevices === undefined) delete navigator.mediaDevices;
-    else navigator.mediaDevices = originalMediaDevices;
-  }
-});
-
-test('experimental onboarding persists consent only after microphone permission succeeds', async () => {
-  resetState();
-  const originalMediaDevices = navigator.mediaDevices;
-  const originalGetElementById = document.getElementById;
-  const continueButton = { disabled: false };
-  const errorElement = {
-    textContent: '',
-    classList: { toggle: () => {} },
-  };
-  const experimentalToggle = { checked: false };
-  const modal = {
-    classList: { add: () => {}, remove: () => {} },
-  };
-  document.getElementById = id => ({
-    voiceExperimentalOnboardingContinue: continueButton,
-    voiceExperimentalOnboardingError: errorElement,
-    experimentalFeaturesToggle: experimentalToggle,
-    voiceExperimentalOnboardingModal: modal,
-  }[id] || originalGetElementById(id));
-
-  try {
-    const denial = new Error('denied');
-    denial.name = 'NotAllowedError';
-    navigator.mediaDevices = { getUserMedia: async () => { throw denial; } };
-    assert.equal(await continueVoiceExperimentalOnboarding(), false);
-    assert.equal(isExperimentalFeaturesEnabled(), false);
-    assert.equal(isVoiceExperimentalOnboardingComplete(), false);
-    assert.match(errorElement.textContent, /Microphone permission was not granted/);
-
-    let trackStops = 0;
-    navigator.mediaDevices = {
-      getUserMedia: async () => ({
-        getTracks: () => [{ stop: () => { trackStops += 1; } }],
-      }),
-    };
-    assert.equal(await continueVoiceExperimentalOnboarding(), true);
-    assert.equal(trackStops, 1);
+    assert.equal(toggleExperimentalFeatures({ checked: true }), true);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(requests, 0);
     assert.equal(isExperimentalFeaturesEnabled(), true);
-    assert.equal(isVoiceExperimentalOnboardingComplete(), true);
-    assert.equal(localStorage.getItem('localOnly:emberDisclosureV1'), 'true');
+    assert.match(renderVoiceScoreControls(), /data-voice-score-entry/);
+    assert.equal(localStorage.getItem('localOnly:emberDisclosureV1'), null);
+    assert.equal(isRookAppStorageKey('voiceImprovementOptIn'), false);
+    assert.equal(toggleExperimentalFeatures({ checked: false }), false);
+    assert.equal(renderVoiceScoreControls(), '');
   } finally {
-    document.getElementById = originalGetElementById;
-    if (originalMediaDevices === undefined) delete navigator.mediaDevices;
-    else navigator.mediaDevices = originalMediaDevices;
+    window.__rookVoiceScoreRuntime = runtime;
+    navigator.mediaDevices = media;
+    resetState();
   }
 });
 
@@ -3253,7 +3150,6 @@ test('browser voice capture uploads binary multipart audio without Base64 conver
   };
 
   try {
-    localStorage.setItem('localOnly:emberDisclosureV1', 'true');
     const audioBlob = new Blob(['compact-voice-audio'], { type: 'audio/mp4' });
     const plan = await requestVoiceScoreActionPlan({ audioBlob }, null);
 
@@ -3832,7 +3728,7 @@ test('older apps cannot send recordings or photos under the previous privacy not
     const response = createMockResponse();
     await handler(createMockRequest({ headers: { 'x-rook-ai': '' } }), response);
     assert.equal(response.statusCode, 409);
-    assert.match(response.body.error, /review the new AI notice/);
+    assert.match(response.body.error, /Refresh Rook Score/);
     const preflight = createMockResponse();
     await handler(createMockRequest({ method: 'OPTIONS' }), preflight);
     assert.match(preflight.headers['access-control-allow-headers'], /X-Rook-AI/i);
@@ -5468,18 +5364,13 @@ test('the shared feedback delete asks first and reports what happened', async ()
   }
 });
 
-test('the voice prompt and Settings both say where a recording goes', () => {
-  const htmlSource = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
-  const prompt = htmlSource.match(/id="voiceExperimentalOnboardingDescription"[^>]*>([\s\S]*?)<\/p>/)[1];
-  const settingsNote = htmlSource.match(/id="voicePrivacyNote"[^>]*>([\s\S]*?)<\/p>/)[1];
-  assert.match(prompt, /OpenRouter/);
-  for (const text of [prompt, settingsNote]) {
-    assert.match(text, /recording/);
-    assert.match(text, /AI providers/);
-    assert.match(text, /[Pp]layer and team names/);
-    assert.match(text, /saved games/);
-    assert.match(text, /doesn’t save recordings, command text or photos/);
-    assert.match(text, /Providers may retain data/);
+test('voice privacy information stays in Settings without a blocking prompt', () => {
+  const html = readFileSync(path.join(repoRoot, 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /voiceExperimentalOnboarding|Enable voice and photo tools\?/);
+  const note = html.match(/id="voicePrivacyNote"[^>]*>([\s\S]*?)<\/p>/)[1];
+  for (const text of ['OpenRouter', 'recording', 'AI providers', 'player and team names', 'saved games',
+    'doesn’t save recordings, command text or photos', 'Providers may retain data']) {
+    assert.ok(note.includes(text));
   }
 });
 
@@ -6773,7 +6664,6 @@ test('a voice plan that asks a question or declines never runs the actions it ca
 
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   updateState({ ...DEFAULT_STATE, rounds: [], undoneRounds: [], usPlayers: ['Alice', 'Bob'], demPlayers: ['Carol', 'Dan'] });
   try {
@@ -7237,7 +7127,6 @@ test('a cloud copy that is full says so once to a signed-in player and never to 
 async function withVoiceGameForTests(run) {
   resetState();
   setLocalStorage('experimentalFeaturesEnabled', true);
-  localStorage.setItem('localOnly:emberDisclosureV1', 'true');
   setLocalStorage('localOnly:voiceSpokenReplies', false);
   resetGame();
   updateState({

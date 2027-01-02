@@ -10,7 +10,6 @@ const ACTIVE_GAME_KEY = "activeGameState";
 const PRO_MODE_KEY = "proModeEnabled";
 const EXPERIMENTAL_FEATURES_KEY = "experimentalFeaturesEnabled";
 const LOCAL_ONLY_STORAGE_PREFIX = "localOnly:";
-const VOICE_EXPERIMENTAL_ONBOARDING_KEY = `${LOCAL_ONLY_STORAGE_PREFIX}emberDisclosureV1`;
 const THEME_KEY = "rookSelectedTheme";
 const PRESET_BIDS_KEY = 'customPresetBids';
 const MISDEAL_HANDLING_KEY = "misdealHandlingEnabled";

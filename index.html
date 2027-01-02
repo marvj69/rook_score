@@ -1247,24 +1247,6 @@ body.home-open .voice-score-control{visibility:hidden;}html.home-boot .home-scre
       </div>
     </div>
 
-<!-- Experimental voice and photo disclosure -->
-    <div id="voiceExperimentalOnboardingModal" class="hidden modal dialog-modal" role="dialog" aria-modal="true" aria-labelledby="voiceExperimentalOnboardingTitle" aria-describedby="voiceExperimentalOnboardingDescription" tabindex="-1">
-      <div class="dialog-card dialog-card--wide">
-        <div class="dialog-body">
-          <span class="dialog-icon" aria-hidden="true"><svg aria-hidden="true"><use href="#dialog-icon-mic"/></svg></span>
-          <p class="dialog-eyebrow">Experimental</p>
-          <h2 id="voiceExperimentalOnboardingTitle" class="dialog-title">Enable voice and photo tools?</h2>
-          <p id="voiceExperimentalOnboardingDescription" class="dialog-message">OpenRouter and its AI providers process your recording with player and team names, the score, and saved games’ names, scores and dates. They also process photos you select. Rook Score doesn’t save recordings, command text or photos. Providers may retain data.</p>
-          <p class="dialog-note">Nothing is recorded until you use the mic.</p>
-          <p id="voiceExperimentalOnboardingError" class="dialog-error hidden" role="alert"></p>
-        </div>
-        <div class="dialog-actions dialog-actions--stack">
-          <button type="button" id="voiceExperimentalOnboardingContinue" onclick="continueVoiceExperimentalOnboarding()" class="dialog-btn dialog-btn--primary">Continue &amp; Request Microphone</button>
-          <button type="button" onclick="cancelVoiceExperimentalOnboarding()" class="dialog-btn dialog-btn--secondary">Cancel</button>
-        </div>
-      </div>
-    </div>
-
     <!-- Custom Theme Selection Modal -->
     <div id="themeModal" class="fixed inset-0 bg-black/60 backdrop-blur-sm hidden modal stats-modal library-modal sheet-modal theme-modal flex items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="themeModalTitle" tabindex="-1">
       <div class="stats-modal__shell library-shell sheet-shell relative mx-auto my-4 w-full max-w-md overflow-hidden flex flex-col">
