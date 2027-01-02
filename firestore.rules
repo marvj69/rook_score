@@ -6,77 +6,6 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == userId;
     }
 
-    function isValidVoiceImprovementSample() {
-      let data = request.resource.data;
-      return data.keys().hasOnly([
-          'schemaVersion',
-          'prompt',
-          'context',
-          'target',
-          'outcome',
-          'model',
-          'revision',
-          'appVersion',
-          'createdAt'
-        ])
-        && data.schemaVersion == 2
-        && data.prompt is string
-        && data.prompt.size() > 0
-        && data.prompt.size() <= 1000
-        && data.context is map
-        && data.context.keys().hasOnly([
-          'teams',
-          'knownPlayers',
-          'totals',
-          'roundNumber',
-          'gameOver',
-          'winner',
-          'biddingTeam',
-          'hasActiveBid',
-          'bidAmount',
-          'enterBidderPoints',
-          'dealers',
-          'currentDealer',
-          'misdealCount',
-          'undoneRoundsCount',
-          'recentRounds',
-          'bidPresets',
-          'library',
-          'statistics',
-          'ui',
-          'settings'
-        ])
-        && data.context.teams is map
-        && data.context.knownPlayers is list
-        && data.context.knownPlayers.size() <= 100
-        && data.context.totals is map
-        && data.context.roundNumber is number
-        && data.context.gameOver is bool
-        && data.context.dealers is list
-        && data.context.dealers.size() <= 4
-        && data.context.recentRounds is list
-        && data.context.recentRounds.size() <= 5
-        && data.context.library is map
-        && data.context.statistics is map
-        && data.context.ui is map
-        && data.context.settings is map
-        && data.target is map
-        && data.target.keys().hasOnly(['status', 'requiresConfirmation', 'actions'])
-        && data.target.status in ['execute', 'confirm', 'clarify', 'answer', 'unsupported']
-        && data.target.requiresConfirmation is bool
-        && data.target.actions is list
-        && data.target.actions.size() <= 5
-        && data.outcome in ['success', 'failed', 'cancelled', 'clarify', 'unsupported', 'answered']
-        && data.model is string
-        && data.model.size() <= 120
-        && data.revision is string
-        && data.revision.size() <= 80
-        && data.appVersion is string
-        && data.appVersion.size() <= 40
-        && data.createdAt is string
-        && data.createdAt.size() <= 40;
-    }
-
     // gameDataResetAt records the latest "Delete All Game Data". A write must
     // name that delete or a newer one, so a device that has not heard about the
     // delete cannot upload the deleted games again. Writes that leave the field
@@ -97,12 +26,9 @@ service cloud.firestore {
     }
 
     match /voiceImprovement/{userId}/samples/{sampleId} {
-      allow create: if request.auth != null
-        && request.auth.uid == userId
-        && isValidVoiceImprovementSample();
-      // Whoever shared a sample may delete it, which means finding it first.
+      // Legacy feedback is owner-deletable. Even old apps cannot add samples.
       allow read, delete: if isSignedInOwner(userId);
-      allow update: if false;
+      allow create, update: if false;
     }
   }
 }

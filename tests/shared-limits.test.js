@@ -209,6 +209,21 @@ test('a refusal to set up an online table reaches the phone before any table is 
   assert.deepEqual([res.statusCode, res.body.error.code, asked], [429, 'RATE_LIMITED', 1]);
 });
 
+test('paid requests fail closed when production cannot verify shared usage', async () => {
+  const before = process.env.VERCEL_ENV;
+  process.env.VERCEL_ENV = 'production';
+  try {
+    for (const getDatabase of [() => { throw Object.assign(new Error('missing'), {code: NOT_CONFIGURED}); },
+      () => { throw new Error('offline'); }]) {
+      const guard = createSharedLimiter({ name: 'paid', limits, requireSharedInProduction: true, getDatabase, logError() {} });
+      await assert.rejects(guard.spend(from('1.2.3.4'), response()), { statusCode: 503 });
+    }
+  } finally {
+    if (before === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = before;
+  }
+});
+
 /* ---------- on the emulator ---------- */
 
 test('emulator: two Firestore connections share one count', { skip }, async t => {
@@ -249,6 +264,7 @@ test('emulator: the rules let only the person who shared feedback read and delet
   assert.equal(await bob('GET', 'voiceImprovement/ann/samples/s1'), 403);
   assert.equal(await bob('DELETE', 'voiceImprovement/ann/samples/s1'), 403);
   assert.equal(await ann('PATCH', 'voiceImprovement/ann/samples/s1', { fields: { prompt: { stringValue: 'y' } } }), 403, 'no edits');
+  assert.equal(await ann('PATCH', 'voiceImprovement/ann/samples/new', { fields: {} }), 403);
   assert.equal(await ann('GET', 'voiceImprovement/ann/samples'), 200);
   assert.equal(await ann('DELETE', 'voiceImprovement/ann/samples/s1'), 200);
   assert.equal((await server.doc('voiceImprovement/ann/samples/s1').get()).exists, false);

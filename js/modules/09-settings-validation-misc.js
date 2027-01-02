@@ -16,11 +16,6 @@ function saveSettings() {
   const misdealToggle = document.getElementById("misdealHandlingToggle");
   if (misdealToggle) saveSettingIfChanged(MISDEAL_HANDLING_KEY, misdealToggle.checked, false);
 
-  const voiceImprovementOptInToggle = document.getElementById("voiceImprovementOptInToggle");
-  if (voiceImprovementOptInToggle) {
-    saveSettingIfChanged(VOICE_IMPROVEMENT_OPT_IN_KEY, voiceImprovementOptInToggle.checked, false);
-  }
-
   const penaltySelect = document.getElementById("tableTalkPenaltySelect");
   if (penaltySelect) saveSettingIfChanged(TABLE_TALK_PENALTY_TYPE_KEY, penaltySelect.value, "setPoints");
 
@@ -61,12 +56,8 @@ function isExperimentalFeaturesEnabled() {
   return Boolean(getLocalStorage(EXPERIMENTAL_FEATURES_KEY, false));
 }
 
-function isVoiceImprovementOptedIn() {
-  return Boolean(getLocalStorage(VOICE_IMPROVEMENT_OPT_IN_KEY, false));
-}
-
 function isVoiceExperimentalOnboardingComplete() {
-  return Boolean(getLocalStorage(VOICE_EXPERIMENTAL_ONBOARDING_KEY, false));
+  return getLocalStorage(VOICE_EXPERIMENTAL_ONBOARDING_KEY, false) === true;
 }
 
 // Whether the voice runtime was last told to run, so it is only started or stopped when that changes.
@@ -78,7 +69,8 @@ function updateExperimentalFeaturesUI(isEnabled) {
   if (typeof updatePaperGamePhotoExperimentUI === "function") {
     updatePaperGamePhotoExperimentUI(isEnabled);
   }
-  updateVoiceImprovementConsentUI();
+  document.getElementById("voiceSettingsContainer")?.classList.toggle("hidden", !isEnabled);
+  document.getElementById("voicePrivacyNote")?.classList.toggle("hidden", !isEnabled);
   // The microphone follows the setting however it changed: the toggle, or a cloud merge that
   // rewrote it (loadSettings lands here). Before, a merged "off" left a dead mic on screen and a
   // merged "on" showed no mic until the next launch. It only runs once the voice walkthrough is
@@ -92,20 +84,10 @@ function updateExperimentalFeaturesUI(isEnabled) {
   }
 }
 
-function updateVoiceImprovementConsentUI(isEnabled = isVoiceImprovementOptedIn()) {
-  const settingsToggle = document.getElementById("voiceImprovementOptInToggle");
-  if (settingsToggle) settingsToggle.checked = Boolean(isEnabled);
-  const settingsContainer = document.getElementById("voiceImprovementOptInContainer");
-  if (settingsContainer) {
-    settingsContainer.classList.toggle("hidden", !isExperimentalFeaturesEnabled());
-  }
-  document.getElementById("voicePrivacyNote")?.classList.toggle("hidden", !isExperimentalFeaturesEnabled());
-}
-
 // Erases every feedback sample this account (or this signed-out device) has shared.
 function confirmDeleteVoiceFeedback() {
   openConfirmationModal(
-    "This erases the voice feedback you have shared. Sharing itself stays as you set it.",
+    "Erase previously shared voice feedback from this account? New commands are never saved by Rook Score.",
     async () => {
       closeConfirmationModal();
       const deleted = await window.deleteVoiceImprovementSamples?.().catch(() => null) ?? null;
@@ -141,8 +123,6 @@ function setVoiceExperimentalOnboardingError(message = "") {
 }
 
 function openVoiceExperimentalOnboarding() {
-  const consentCheckbox = document.getElementById("voiceImprovementConsentCheckbox");
-  if (consentCheckbox) consentCheckbox.checked = isVoiceImprovementOptedIn();
   setVoiceExperimentalOnboardingError("");
   openModal("voiceExperimentalOnboardingModal");
 }
@@ -156,17 +136,13 @@ function cancelVoiceExperimentalOnboarding() {
 async function continueVoiceExperimentalOnboarding() {
   const requestId = ++experimentalPermissionRequestId;
   const continueButton = document.getElementById("voiceExperimentalOnboardingContinue");
-  const consentCheckbox = document.getElementById("voiceImprovementConsentCheckbox");
   if (continueButton) continueButton.disabled = true;
   setVoiceExperimentalOnboardingError("");
 
   try {
     await requestLazyVoiceScoreMicrophonePermission();
     if (requestId !== experimentalPermissionRequestId) return false; // Cancelled while the browser was asking
-    const optedIn = Boolean(consentCheckbox?.checked);
-    setLocalStorage(VOICE_IMPROVEMENT_OPT_IN_KEY, optedIn);
     setLocalStorage(VOICE_EXPERIMENTAL_ONBOARDING_KEY, true);
-    updateVoiceImprovementConsentUI(optedIn);
     closeModal("voiceExperimentalOnboardingModal");
     setExperimentalFeaturesEnabled(true);
     return true;
@@ -220,13 +196,6 @@ function toggleExperimentalFeatures(checkbox) {
 
   enableExperimentalFeaturesWithMicrophone(checkbox);
   return true;
-}
-
-function toggleVoiceImprovementConsent(checkbox) {
-  const optedIn = Boolean(checkbox?.checked);
-  setLocalStorage(VOICE_IMPROVEMENT_OPT_IN_KEY, optedIn);
-  updateVoiceImprovementConsentUI(optedIn);
-  return optedIn;
 }
 
 function maybePromptForVoiceExperimentalOnboarding() {
